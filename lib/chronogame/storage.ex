@@ -1,0 +1,148 @@
+defmodule Chronogame.Storage do
+  @moduledoc """
+  Object storage for crash attachments and feedback screenshots.
+
+  Uses AWS S3 with presigned URLs when `AWS_S3_BUCKET` is set. Otherwise files
+  stay on local disk so development and tests do not need a bucket.
+  """
+
+  @token_salt "chronogame-upload"
+
+  def config, do: Application.get_env(:chronogame, __MODULE__, [])
+
+  def adapter, do: Keyword.get(config(), :adapter, :local)
+
+  def inline_limit, do: Keyword.get(config(), :attachment_inline_limit, 8_192)
+
+  def put(key, body, content_type \\ "application/octet-stream")
+      when is_binary(key) and is_binary(body) do
+    case adapter() do
+      :s3 -> put_s3(key, body, content_type)
+      _ -> put_local(key, body)
+    end
+  end
+
+  def get(key) when is_binary(key) do
+    case adapter() do
+      :s3 -> get_s3(key)
+      _ -> get_local(key)
+    end
+  end
+
+  def delete(key) when is_binary(key) do
+    case adapter() do
+      :s3 -> delete_s3(key)
+      _ -> delete_local(key)
+    end
+  end
+
+  def presign_put(key, opts \\ []) do
+    expires_in = Keyword.get(opts, :expires_in, 900)
+    content_type = Keyword.get(opts, :content_type, "application/octet-stream")
+
+    case adapter() do
+      :s3 ->
+        bucket = Keyword.fetch!(config(), :bucket)
+        aws_config = ExAws.Config.new(:s3)
+
+        case ExAws.S3.presigned_url(aws_config, :put, bucket, key,
+               expires_in: expires_in,
+               query_params: [{"Content-Type", content_type}]
+             ) do
+          {:ok, url} ->
+            {:ok,
+             %{url: url, method: "PUT", headers: %{"content-type" => content_type}, key: key}}
+
+          other ->
+            other
+        end
+
+      _ ->
+        token = sign_token(%{key: key, content_type: content_type})
+
+        {:ok,
+         %{
+           url: "/api/v1/uploads/#{token}",
+           method: "PUT",
+           headers: %{"content-type" => content_type},
+           key: key
+         }}
+    end
+  end
+
+  def presign_get(key, opts \\ []) do
+    expires_in = Keyword.get(opts, :expires_in, 900)
+
+    case adapter() do
+      :s3 ->
+        bucket = Keyword.fetch!(config(), :bucket)
+        ExAws.S3.presigned_url(ExAws.Config.new(:s3), :get, bucket, key, expires_in: expires_in)
+
+      _ ->
+        token = sign_token(%{key: key, op: "get"})
+        {:ok, "/uploads/#{token}"}
+    end
+  end
+
+  def verify_token(token) do
+    Phoenix.Token.verify(ChronogameWeb.Endpoint, @token_salt, token, max_age: 900)
+  end
+
+  def sign_token(payload) do
+    Phoenix.Token.sign(ChronogameWeb.Endpoint, @token_salt, payload)
+  end
+
+  defp put_s3(key, body, content_type) do
+    bucket = Keyword.fetch!(config(), :bucket)
+
+    case ExAws.S3.put_object(bucket, key, body, content_type: content_type) |> ExAws.request() do
+      {:ok, _} -> {:ok, key}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp get_s3(key) do
+    bucket = Keyword.fetch!(config(), :bucket)
+
+    case ExAws.S3.get_object(bucket, key) |> ExAws.request() do
+      {:ok, %{body: body}} -> {:ok, body}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp delete_s3(key) do
+    bucket = Keyword.fetch!(config(), :bucket)
+
+    case ExAws.S3.delete_object(bucket, key) |> ExAws.request() do
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp put_local(key, body) do
+    path = local_path(key)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, body)
+    {:ok, key}
+  end
+
+  defp get_local(key) do
+    case File.read(local_path(key)) do
+      {:ok, body} -> {:ok, body}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp delete_local(key) do
+    case File.rm(local_path(key)) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp local_path(key) do
+    root = Keyword.get(config(), :local_root, "priv/uploads")
+    Path.join(root, key)
+  end
+end

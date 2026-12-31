@@ -1,0 +1,39 @@
+# Kamal starter for a later Hetzner deploy. Placeholders only — do not deploy yet.
+service: chronogame
+image: ghcr.io/gregszero/chronogame
+
+servers:
+  web:
+    - 203.0.113.10
+
+proxy:
+  ssl: true
+  host: chronogame.example.com
+  app_port: 4000
+
+registry:
+  server: ghcr.io
+  username: gregszero
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+env:
+  secret:
+    - SECRET_KEY_BASE
+    - DATABASE_URL
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+  clear:
+    PHX_HOST: chronogame.example.com
+    AWS_S3_BUCKET: replace-me
+    AWS_REGION: eu-central-1
+    PORT: 4000
+
+volumes:
+  - chronogame_uploads:/app/priv/uploads
+
+asset_path: /app/lib/chronogame-0.1.0/priv/static/assets
+
+builder:
+  arch: amd64
+  dockerfile: Dockerfile
