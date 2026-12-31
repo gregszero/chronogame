@@ -15,7 +15,8 @@ config :chronogame, ChronogameWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
+      # kamal-proxy health checks hit the container over plain HTTP.
+      paths: ["/health", "/up"],
       hosts: ["localhost", "127.0.0.1"]
     ]
   ]

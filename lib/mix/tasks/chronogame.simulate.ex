@@ -10,6 +10,10 @@ defmodule Mix.Tasks.Chronogame.Simulate do
 
   @impl true
   def run(args) do
+    if Mix.env() == :prod do
+      Mix.raise("mix chronogame.simulate is for development only")
+    end
+
     Mix.Task.run("app.start")
 
     {opts, _, _} =

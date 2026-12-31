@@ -5,12 +5,31 @@
 
 alias Chronogame.{Accounts, Analytics, Crashes, Feedback, Games, Repo}
 
-admin_email = System.get_env("CHRONOGAME_ADMIN_EMAIL") || "admin@chronogame.local"
-admin_password = System.get_env("CHRONOGAME_ADMIN_PASSWORD") || "chronogame-admin-pass"
+prod? = System.get_env("MIX_ENV") == "prod"
 
-unless Accounts.get_admin_by_email(admin_email) do
-  {:ok, _admin} = Accounts.create_admin_with_password(admin_email, admin_password)
-  IO.puts("Created admin #{admin_email}")
+admin_email =
+  System.get_env("ADMIN_EMAIL") || System.get_env("CHRONOGAME_ADMIN_EMAIL") ||
+    if(prod?, do: nil, else: "admin@chronogame.local")
+
+admin_password =
+  System.get_env("ADMIN_PASSWORD") || System.get_env("CHRONOGAME_ADMIN_PASSWORD") ||
+    if(prod?, do: nil, else: "chronogame-admin-pass")
+
+cond do
+  is_nil(admin_email) or is_nil(admin_password) ->
+    IO.puts("Skipping admin seed; ADMIN_EMAIL/ADMIN_PASSWORD are unset")
+
+  Accounts.get_admin_by_email(admin_email) ->
+    IO.puts("Admin #{admin_email} already exists")
+
+  true ->
+    {:ok, _admin} = Accounts.create_admin_with_password(admin_email, admin_password)
+    IO.puts("Created admin #{admin_email}")
+end
+
+if prod? do
+  IO.puts("Production seeds stop after the admin user; demo data is not loaded")
+  System.halt(0)
 end
 
 defmodule Seeds do
@@ -193,5 +212,5 @@ IO.puts("""
 
 Local admin login:
   email:    #{admin_email}
-  password: #{admin_password}
+  password: (the local default, or CHRONOGAME_ADMIN_PASSWORD)
 """)

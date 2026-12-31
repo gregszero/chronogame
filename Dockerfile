@@ -1,6 +1,6 @@
 # Build a release for Kamal / Hetzner later. Do not deploy from this file yet.
 ARG ELIXIR_VERSION=1.20.5
-ARG OTP_VERSION=29.1
+ARG OTP_VERSION=29.1.3
 ARG DEBIAN_VERSION=trixie-20261218
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
@@ -23,14 +23,17 @@ RUN mkdir config
 COPY config/config.exs config/${MIX_ENV}.exs config/
 RUN mix deps.compile
 
+COPY rel rel
 COPY priv priv
 COPY lib lib
 COPY assets assets
 
-RUN mix assets.deploy
+# Colocated LiveView CSS is emitted during compile; Tailwind needs it first.
 RUN mix compile
+RUN mix assets.deploy
 COPY config/runtime.exs config/
 RUN mix release
+RUN chmod +x /app/_build/${MIX_ENV}/rel/chronogame/bin/docker-entrypoint
 
 FROM ${RUNNER_IMAGE}
 
@@ -46,5 +49,7 @@ RUN chown nobody /app
 ENV MIX_ENV=prod
 COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/chronogame ./
 
+RUN mkdir -p /app/uploads && chown nobody:root /app/uploads && chmod +x /app/bin/docker-entrypoint
+
 USER nobody
-CMD ["/app/bin/server"]
+CMD ["/app/bin/docker-entrypoint"]

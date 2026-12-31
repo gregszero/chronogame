@@ -43,6 +43,7 @@ defmodule ChronogameWeb.Router do
   scope "/", ChronogameWeb do
     pipe_through :api
     get "/health", HealthController, :show
+    get "/up", HealthController, :show
   end
 
   scope "/api/v1", ChronogameWeb.Api do
