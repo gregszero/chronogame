@@ -12,27 +12,32 @@ defmodule Chronogame.Storage do
 
   def adapter, do: Keyword.get(config(), :adapter, :local)
 
+  def enabled?, do: adapter() in [:s3, :local]
+
   def inline_limit, do: Keyword.get(config(), :attachment_inline_limit, 8_192)
 
   def put(key, body, content_type \\ "application/octet-stream")
       when is_binary(key) and is_binary(body) do
     case adapter() do
       :s3 -> put_s3(key, body, content_type)
-      _ -> put_local(key, body)
+      :local -> put_local(key, body)
+      _ -> {:error, :disabled}
     end
   end
 
   def get(key) when is_binary(key) do
     case adapter() do
       :s3 -> get_s3(key)
-      _ -> get_local(key)
+      :local -> get_local(key)
+      _ -> {:error, :disabled}
     end
   end
 
   def delete(key) when is_binary(key) do
     case adapter() do
       :s3 -> delete_s3(key)
-      _ -> delete_local(key)
+      :local -> delete_local(key)
+      _ -> :ok
     end
   end
 
@@ -57,7 +62,7 @@ defmodule Chronogame.Storage do
             other
         end
 
-      _ ->
+      :local ->
         token = sign_token(%{key: key, content_type: content_type})
 
         {:ok,
@@ -67,6 +72,9 @@ defmodule Chronogame.Storage do
            headers: %{"content-type" => content_type},
            key: key
          }}
+
+      _ ->
+        {:error, :disabled}
     end
   end
 
@@ -78,9 +86,12 @@ defmodule Chronogame.Storage do
         bucket = Keyword.fetch!(config(), :bucket)
         ExAws.S3.presigned_url(ExAws.Config.new(:s3), :get, bucket, key, expires_in: expires_in)
 
-      _ ->
+      :local ->
         token = sign_token(%{key: key, op: "get"})
         {:ok, "/uploads/#{token}"}
+
+      _ ->
+        {:error, :disabled}
     end
   end
 

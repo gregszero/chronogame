@@ -1,0 +1,183 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      db:
+        image: timescale/timescaledb:2.32.3-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chronogame_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.5"
+          otp-version: "29.1"
+
+      - name: Install OS packages
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential
+
+      - name: Cache Mix
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-
+
+      - name: Run tests
+        env:
+          MIX_ENV: test
+        run: mix deps.get && mix test
+
+  deploy:
+    name: Deploy to production
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      packages: write
+
+    concurrency:
+      group: deploy-production-chronogame
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: false
+
+      - name: Install Kamal
+        run: gem install kamal -v '~> 2.0' --no-document
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure SSH access to the server
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY secret is empty. Add it under repo Settings → Secrets → Actions." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          install -m 600 .github/known_hosts ~/.ssh/known_hosts
+          # Hostname has an AAAA GitHub-hosted runners cannot reach. Pin IPv4.
+          printf '%s\n' \
+            'Host 31.97.252.19 srv1081127.hstgr.cloud' \
+            '  HostName 31.97.252.19' \
+            '  AddressFamily inet' \
+            '  IdentitiesOnly yes' \
+            '  IdentityFile ~/.ssh/id_ed25519' \
+            '  User root' \
+            > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+          ssh -4 -o BatchMode=yes -o ConnectTimeout=15 root@31.97.252.19 'echo SSH OK'
+
+      - name: Boot Timescale accessory if it is not running
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          SECRET_KEY_BASE: ${{ secrets.SECRET_KEY_BASE }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          if ssh -4 -o BatchMode=yes root@31.97.252.19 "docker ps --format '{{.Names}}' | grep -qx chronogame-db"; then
+            echo "chronogame-db is already running; leaving it alone"
+          elif ssh -4 -o BatchMode=yes root@31.97.252.19 "docker ps -a --format '{{.Names}}' | grep -qx chronogame-db"; then
+            echo "chronogame-db exists but is stopped; starting it without a reboot"
+            ssh -4 -o BatchMode=yes root@31.97.252.19 "docker start chronogame-db"
+          else
+            echo "chronogame-db is not present; booting the accessory"
+            kamal accessory boot db
+          fi
+
+      - name: Deploy with Kamal
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          SECRET_KEY_BASE: ${{ secrets.SECRET_KEY_BASE }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: kamal deploy
+
+      - name: Smoke check production
+        run: |
+          set -euo pipefail
+          if ! getent hosts chronogame.lumus.gg >/dev/null 2>&1; then
+            echo "DNS for chronogame.lumus.gg is not set yet; skipping smoke check"
+            exit 0
+          fi
+
+          code="000"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 20 https://chronogame.lumus.gg/health || echo 000)
+            if [ "$code" = "200" ]; then
+              echo "Production /health is OK (HTTP $code)"
+              exit 0
+            fi
+            echo "attempt $i: HTTP $code, retrying..."
+            sleep 10
+          done
+
+          echo "Smoke check failed. Last HTTP ${code} body:" >&2
+          cat /tmp/health.json >&2 || true
+          exit 1
+
+      - name: Release Kamal lock after a cancelled deploy
+        if: cancelled()
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          SECRET_KEY_BASE: ${{ secrets.SECRET_KEY_BASE }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: kamal lock release || true

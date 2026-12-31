@@ -319,15 +319,25 @@ defmodule Chronogame.Crashes do
 
       if size > Storage.inline_limit() do
         key = "crashes/#{game.slug}/#{event_id}/#{filename}"
-        {:ok, _} = Storage.put(key, payload, content_type)
 
-        %{
-          "filename" => filename,
-          "content_type" => content_type,
-          "size" => size,
-          "storage" => "s3_or_local",
-          "key" => key
-        }
+        case Storage.put(key, payload, content_type) do
+          {:ok, _} ->
+            %{
+              "filename" => filename,
+              "content_type" => content_type,
+              "size" => size,
+              "storage" => "s3_or_local",
+              "key" => key
+            }
+
+          {:error, _reason} ->
+            %{
+              "filename" => filename,
+              "content_type" => content_type,
+              "size" => size,
+              "storage" => "skipped"
+            }
+        end
       else
         %{
           "filename" => filename,

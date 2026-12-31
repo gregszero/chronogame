@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+
+cd -P -- /app
+
+urlencode() {
+  printf '%s' "$1" | awk '
+    BEGIN {
+      for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
+    }
+    {
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (c ~ /[a-zA-Z0-9._~-]/) printf "%s", c
+        else printf "%%%02X", ord[c]
+      }
+    }
+  '
+}
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  if [ -z "${POSTGRES_PASSWORD:-}" ]; then
+    echo "POSTGRES_PASSWORD is missing; cannot build DATABASE_URL" >&2
+    exit 1
+  fi
+
+  db_user="${DATABASE_USER:-chronogame}"
+  db_host="${DATABASE_HOST:-chronogame-db}"
+  db_name="${DATABASE_NAME:-chronogame}"
+  encoded_password="$(urlencode "$POSTGRES_PASSWORD")"
+  export DATABASE_URL="ecto://${db_user}:${encoded_password}@${db_host}/${db_name}"
+fi
+
+echo "Running migrations"
+attempt=1
+until bin/migrate; do
+  if [ "$attempt" -ge 30 ]; then
+    echo "Migrations failed after ${attempt} attempts" >&2
+    exit 1
+  fi
+  echo "Database not ready yet (attempt ${attempt}), retrying..."
+  attempt=$((attempt + 1))
+  sleep 2
+done
+
+echo "Ensuring the first admin exists"
+bin/chronogame eval "Chronogame.Release.ensure_admin()"
+
+echo "Starting chronogame"
+PHX_SERVER=true exec bin/chronogame start

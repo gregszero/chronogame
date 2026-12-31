@@ -28,8 +28,14 @@ defmodule ChronogameWeb.Api.FeedbackController do
     content_type = params["content_type"] || "image/png"
 
     case Feedback.prepare_screenshot_upload(game, filename, content_type) do
-      {:ok, upload} -> json(conn, upload)
-      {:error, reason} -> conn |> put_status(:bad_gateway) |> json(%{error: inspect(reason)})
+      {:ok, upload} ->
+        json(conn, upload)
+
+      {:error, :disabled} ->
+        conn |> put_status(:service_unavailable) |> json(%{error: "uploads disabled"})
+
+      {:error, reason} ->
+        conn |> put_status(:bad_gateway) |> json(%{error: inspect(reason)})
     end
   end
 

@@ -9,7 +9,7 @@ Personal game backend, analytics, crash ingest, and admin dashboard for Gregory 
 - Oban for background jobs
 - Phoenix PubSub, Channels, Presence, LiveDashboard, Telemetry
 - AWS S3 via ExAws (presigned URLs). Local disk is used when `AWS_S3_BUCKET` is unset.
-- Later deploy target: Kamal on Hetzner (`Dockerfile`, `config/deploy.yml`)
+- Production deploys with Kamal from GitHub Actions
 
 ## Setup
 
@@ -57,12 +57,13 @@ There is no public sign-up.
 | `SECRET_KEY_BASE` | Phoenix cookie/session secret |
 | `PHX_HOST` | Public hostname |
 | `PORT` | HTTP port (default 4000) |
-| `AWS_S3_BUCKET` | S3 bucket for screenshots and large crash attachments |
+| `S3_BUCKET` / `AWS_S3_BUCKET` | S3 bucket for screenshots and large crash attachments |
 | `AWS_REGION` | S3 region |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | S3 credentials |
-| `CHRONOGAME_ADMIN_EMAIL` / `CHRONOGAME_ADMIN_PASSWORD` | Optional seed admin override |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First production admin, created on boot if none exists |
+| `CHRONOGAME_ADMIN_EMAIL` / `CHRONOGAME_ADMIN_PASSWORD` | Optional local seed admin override |
 
-Bucket and region are not chosen yet; leave the AWS vars empty for local disk storage.
+If the S3 vars are empty, local development stores files on disk. Production skips screenshot and large-attachment uploads instead of writing them to the container filesystem.
 
 ## API
 
@@ -164,6 +165,56 @@ Native symbolication and minidumps are **not** in v1. See [docs/symbolication.md
 - Attachments larger than a few KB go to S3 (or local disk in dev).
 - The LiveView dashboard is admin-only. LiveDashboard and Oban Web sit behind the same session.
 - Later phases, not built yet: cloud saves, purchase ledger, hint ledger, remote config, map packs, leaderboards, gameplay replays.
+
+## Production deploy
+
+Every push to `main` runs `.github/workflows/deploy.yml`: tests against TimescaleDB, then `kamal deploy` to `root@31.97.252.19`. The same workflow can be started with **workflow_dispatch**.
+
+chronogame shares the existing kamal-proxy with Clickbox. The workflow never reboots that proxy, never runs `kamal prune` beyond this service, and never runs `docker system prune`.
+
+### DNS
+
+Add a Cloudflare A record:
+
+```
+chronogame.lumus.gg  A  31.97.252.19
+```
+
+Leave the record DNS-only or proxied. If it is proxied, set Cloudflare SSL to **Full**. Until the record exists, the workflow smoke check warns and continues.
+
+### GitHub Actions secrets
+
+Already expected on `gregszero/chronogame`:
+
+- `SSH_PRIVATE_KEY` — ed25519 deploy key whose public half is on the server
+- `SECRET_KEY_BASE`
+- `POSTGRES_PASSWORD`
+
+Gregory still needs to add:
+
+- `ADMIN_EMAIL`
+- `ADMIN_PASSWORD`
+
+Optional later:
+
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `AWS_REGION`
+- `S3_BUCKET`
+
+The workflow sets `KAMAL_REGISTRY_PASSWORD` to `GITHUB_TOKEN` (`packages: write`). `.kamal/secrets` reads every Kamal secret from the environment; empty optional values are fine.
+
+On boot the release builds `DATABASE_URL` from `POSTGRES_PASSWORD` and host `chronogame-db`, runs migrations (including `CREATE EXTENSION timescaledb`), and creates the first admin if the admins table is empty. The password is never logged.
+
+### Useful Kamal commands
+
+```bash
+kamal app logs -f
+kamal app exec --interactive --reuse "bin/chronogame remote"
+kamal accessory details db
+```
+
+Do not run `kamal proxy reboot`, `kamal accessory reboot db`, or any prune that would touch Clickbox.
 
 ## Tests
 

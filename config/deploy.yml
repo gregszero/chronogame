@@ -1,15 +1,23 @@
-# Kamal starter for a later Hetzner deploy. Placeholders only — do not deploy yet.
+# Production deploy for chronogame. Shares the existing kamal-proxy on
+# srv1081127.hstgr.cloud with Clickbox (service photos). Do not reboot the
+# proxy or prune anything outside this service.
 service: chronogame
-image: ghcr.io/gregszero/chronogame
+image: gregszero/chronogame
 
 servers:
   web:
-    - 203.0.113.10
+    # IPv4 only. srv1081127.hstgr.cloud has an AAAA that GitHub-hosted
+    # runners cannot reach. .github/known_hosts pins this IP.
+    - 31.97.252.19
 
 proxy:
   ssl: true
-  host: chronogame.example.com
+  host: chronogame.lumus.gg
   app_port: 4000
+  healthcheck:
+    path: /health
+    interval: 3
+    timeout: 5
 
 registry:
   server: ghcr.io
@@ -20,20 +28,50 @@ registry:
 env:
   secret:
     - SECRET_KEY_BASE
-    - DATABASE_URL
+    - POSTGRES_PASSWORD
+    - ADMIN_EMAIL
+    - ADMIN_PASSWORD
     - AWS_ACCESS_KEY_ID
     - AWS_SECRET_ACCESS_KEY
+    - AWS_REGION
+    - S3_BUCKET
   clear:
-    PHX_HOST: chronogame.example.com
-    AWS_S3_BUCKET: replace-me
-    AWS_REGION: eu-central-1
+    PHX_HOST: chronogame.lumus.gg
+    PHX_SERVER: true
     PORT: 4000
+    DATABASE_HOST: chronogame-db
+    DATABASE_USER: chronogame
+    DATABASE_NAME: chronogame
+    MIX_ENV: prod
 
 volumes:
-  - chronogame_uploads:/app/priv/uploads
+  - chronogame_uploads:/app/uploads
 
 asset_path: /app/lib/chronogame-0.1.0/priv/static/assets
 
 builder:
   arch: amd64
   dockerfile: Dockerfile
+
+aliases:
+  console: app exec --interactive --reuse "bin/chronogame remote"
+  shell: app exec --interactive --reuse "sh"
+  logs: app logs -f
+
+# TimescaleDB accessory. No published port: the app reaches it on the kamal
+# Docker network as hostname chronogame-db. Data lives in a host directory.
+accessories:
+  db:
+    service: chronogame-db
+    image: timescale/timescaledb:2.32.3-pg16
+    host: 31.97.252.19
+    env:
+      clear:
+        POSTGRES_USER: chronogame
+        POSTGRES_DB: chronogame
+      secret:
+        - POSTGRES_PASSWORD
+    directories:
+      - data:/var/lib/postgresql/data
+    options:
+      restart: unless-stopped
