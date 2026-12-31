@@ -1,0 +1,78 @@
+defmodule Chronogame.EventIngestTest do
+  use ChronogameWeb.ConnCase, async: false
+
+  alias Chronogame.{Analytics, Games, Repo}
+
+  setup do
+    {:ok, game} = Games.create_game(%{name: "Loupe", slug: "loupe-test", platforms: ["android"]})
+    key = hd(game.api_keys).raw_key
+    %{game: game, key: key}
+  end
+
+  test "rejects missing api key", %{conn: conn} do
+    conn = post(conn, ~p"/api/v1/events", %{events: [sample_event()]})
+    assert json_response(conn, 401)["error"] == "unauthorized"
+  end
+
+  test "accepts a batch and is idempotent on event_id", %{conn: conn, key: key, game: game} do
+    event = sample_event()
+
+    conn1 =
+      conn
+      |> put_req_header("authorization", "Bearer #{key}")
+      |> post(~p"/api/v1/events", %{events: [event, sample_event()]})
+
+    body = json_response(conn1, 202)
+    assert body["accepted"] == 2
+    assert body["duplicates"] == 0
+
+    conn2 =
+      build_conn()
+      |> put_req_header("x-api-key", key)
+      |> post(~p"/api/v1/events", %{events: [event]})
+
+    assert json_response(conn2, 202)["duplicates"] == 1
+
+    %{rows: [[count]]} =
+      Repo.query!("SELECT COUNT(*) FROM events WHERE game_id = $1", [uuid(game.id)])
+
+    assert count == 2
+  end
+
+  test "scopes events to the authenticated game", %{conn: conn, key: key} do
+    {:ok, other} = Games.create_game(%{name: "Other", slug: "other-test", platforms: ["web"]})
+    other_key = hd(other.api_keys).raw_key
+
+    conn
+    |> put_req_header("authorization", "Bearer #{key}")
+    |> post(~p"/api/v1/events", %{events: [sample_event()]})
+
+    events = Analytics.list_recent_events(game_id: other.id)
+    assert events == []
+
+    build_conn()
+    |> put_req_header("authorization", "Bearer #{other_key}")
+    |> post(~p"/api/v1/events", %{events: [sample_event()]})
+
+    assert length(Analytics.list_recent_events(game_id: other.id)) == 1
+  end
+
+  defp sample_event do
+    %{
+      "event_id" => Ecto.UUID.generate(),
+      "name" => "session_start",
+      "schema_version" => 1,
+      "install_id" => "install-#{System.unique_integer([:positive])}",
+      "session_id" => "sess-1",
+      "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601(),
+      "app_version" => "0.5.0",
+      "platform" => "android",
+      "payload" => %{"ok" => true}
+    }
+  end
+
+  defp uuid(id) do
+    {:ok, dumped} = Ecto.UUID.dump(id)
+    dumped
+  end
+end
