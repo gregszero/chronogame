@@ -1,3 +1,5 @@
+# Maintainer deployment for this repository. Self-hosters should copy
+# config/deploy.example.yml instead of reusing these hosts.
 # Production deploy for chronogame. Shares the existing kamal-proxy on
 # srv1081127.hstgr.cloud with Clickbox (service photos). Do not reboot the
 # proxy or prune anything outside this service.

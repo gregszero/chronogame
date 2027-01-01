@@ -14,6 +14,9 @@ defmodule ChronogameWeb.AdminLive.Settings do
           Account Settings
           <:subtitle>Manage your account email address and password settings</:subtitle>
         </.header>
+        <p class="mt-3 text-sm">
+          <.link navigate={~p"/admins/settings/mcp"} class="text-cyan-300">MCP tokens</.link>
+        </p>
       </div>
 
       <.form for={@email_form} id="email_form" phx-submit="update_email" phx-change="validate_email">
