@@ -372,18 +372,41 @@ defmodule Chronogame.Analytics.Retention do
         true -> nil
       end
 
-    if MapSet.member?(names, "player_id") and variant_col do
-      %{
-        table: table,
-        variant_col: variant_col,
-        game_id?: MapSet.member?(names, "game_id")
-      }
-    else
-      nil
+    cond do
+      MapSet.member?(names, "player_key") and variant_col ->
+        %{
+          table: table,
+          variant_col: variant_col,
+          game_id?: MapSet.member?(names, "game_id"),
+          player_key?: true
+        }
+
+      MapSet.member?(names, "player_id") and variant_col ->
+        %{
+          table: table,
+          variant_col: variant_col,
+          game_id?: MapSet.member?(names, "game_id"),
+          player_key?: false
+        }
+
+      true ->
+        nil
     end
   end
 
   defp experiment_join_sql(nil), do: ""
+
+  defp experiment_join_sql(%{player_key?: true}) do
+    """
+    LEFT JOIN LATERAL (
+      SELECT variant_key
+      FROM experiment_assignments
+      WHERE game_id = fs.game_id AND player_key = p.install_id
+      ORDER BY assigned_at DESC
+      LIMIT 1
+    ) exp ON true
+    """
+  end
 
   defp experiment_join_sql(%{table: table, game_id?: true}) do
     "LEFT JOIN #{table} exp ON exp.player_id = fs.player_id AND exp.game_id = fs.game_id"

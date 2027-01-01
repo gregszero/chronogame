@@ -137,6 +137,7 @@ defmodule Chronogame.Games do
         feedback_uploads: "/api/v1/feedback/uploads",
         privacy_opt_out: "/api/v1/privacy/opt-out",
         privacy_delete: "/api/v1/privacy/delete",
+        experiments: "/api/v1/experiments",
         sentry_envelope: "/api/#{game.sentry_project_id}/envelope"
       }
     }

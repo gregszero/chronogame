@@ -103,3 +103,30 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+#experiment-form input:not([type="checkbox"]):not([type="hidden"]),
+#experiment-form textarea,
+#experiment-form select,
+#experiment-edit-form input:not([type="checkbox"]):not([type="hidden"]),
+#experiment-edit-form textarea,
+#experiment-edit-form select,
+#population-form select {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: rgb(2 6 23 / 0.65);
+  color: rgb(241 245 249);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+#experiment-form textarea,
+#experiment-edit-form textarea {
+  min-height: 7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+#experiment-form input::placeholder,
+#experiment-edit-form input::placeholder {
+  color: rgb(148 163 184);
+}

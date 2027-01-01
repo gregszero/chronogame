@@ -108,7 +108,7 @@ If S3 is unset, files stay on local disk. Dashboard file links require an admin 
 3. Copy the API key immediately. It is shown once.
 4. Open the game settings page for the Sentry DSN, CORS origins, and event schemas.
 
-Clients can also fetch the DSN and endpoint list from `GET /api/v1/config` with the game API key.
+Clients can also fetch the DSN and endpoint list from `GET /api/v1/config` with the game API key. Pass `player_id` to fold in experiment assignments, or fetch them from `GET /api/v1/experiments?player_id=...`. See [docs/experiments.md](docs/experiments.md).
 
 ## SDK integration
 
@@ -241,6 +241,8 @@ flowchart LR
   MCP["/mcp read-only"] --> Timescale
   MCP --> Postgres
 ```
+
+A/B experiments are per game: sticky hash assignment, variant params, exposure events, and a results page. The client contract is [docs/experiments.md](docs/experiments.md).
 
 Per-map heatmaps live at `/dashboard/games/:slug/maps/:map_id`. Replay taps, hint-used targets, found points, and stuck points are extracted at ingest, aggregated server-side into a grid, and drawn on a canvas over the map image, or a plain grid when no image is uploaded. Filters cover date range, `map_version`, and platform. Opted-out and deleted players are excluded.
 

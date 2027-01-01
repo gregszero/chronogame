@@ -72,6 +72,11 @@ defmodule ChronogameWeb.Layouts do
             />
             <.nav_link
               :if={@current_game}
+              href={~p"/dashboard/games/#{@current_game.slug}/experiments"}
+              label="Experiments"
+            />
+            <.nav_link
+              :if={@current_game}
               href={~p"/dashboard/games/#{@current_game.slug}/players"}
               label="Players"
             />
@@ -112,19 +117,19 @@ defmodule ChronogameWeb.Layouts do
           </div>
         </aside>
 
-        <div class="flex-1">
-          <header class="flex items-center justify-between border-b border-white/10 px-4 py-4 lg:px-8">
-            <div>
-              <p class="text-xs uppercase tracking-[0.25em] text-cyan-300">
+        <div class="min-w-0 flex-1">
+          <header class="flex min-w-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-4 lg:px-8">
+            <div class="min-w-0">
+              <p class="truncate text-xs uppercase tracking-[0.25em] text-cyan-300">
                 {if @current_game, do: @current_game.name, else: "All games"}
               </p>
-              <h1 class="text-xl font-semibold">{@page_title || "Dashboard"}</h1>
+              <h1 class="truncate text-xl font-semibold">{@page_title || "Dashboard"}</h1>
             </div>
-            <div class="lg:hidden">
+            <div class="shrink-0 lg:hidden">
               <.link href={~p"/admins/log-out"} method="delete" class="text-sm text-slate-300">Log out</.link>
             </div>
           </header>
-          <main class="px-4 py-6 lg:px-8">
+          <main class="min-w-0 px-4 py-6 lg:px-8">
             {render_slot(@inner_block)}
           </main>
         </div>

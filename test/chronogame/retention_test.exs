@@ -213,10 +213,10 @@ defmodule Chronogame.RetentionTest do
     assert hd(report.cohorts).size == 3
   end
 
-  test "experiment variant filter is skipped when no experiments table exists", %{game: game} do
+  test "experiment variant filter uses experiment_assignments", %{game: game} do
     seed_classic_cohort(game)
     options = Retention.filter_options(game.id)
-    assert options.experiment == nil
+    assert options.experiment.table == "experiment_assignments"
 
     report =
       Retention.report(game.id,
@@ -226,26 +226,50 @@ defmodule Chronogame.RetentionTest do
         variant: "B"
       )
 
-    assert hd(report.cohorts).size == 4
+    assert hd(report.cohorts).size == 0
   end
 
-  test "experiment variant filter applies when an assignments table exists", %{game: game} do
+  test "experiment variant filter applies assignments by install id", %{game: game} do
     seed_classic_cohort(game)
-    player_a = Players.get_player_by_install(game.id, "cohort-a")
-    player_b = Players.get_player_by_install(game.id, "cohort-b")
 
-    Repo.query!("""
-    CREATE TABLE experiment_assignments (
-      game_id uuid,
-      player_id uuid,
-      variant text
-    )
-    """)
+    {:ok, experiment} =
+      Chronogame.Experiments.create_experiment(
+        game,
+        %{"key" => "retention-filter", "name" => "Retention filter"},
+        [
+          %{"key" => "A", "name" => "A", "weight" => 1, "is_control" => true},
+          %{"key" => "B", "name" => "B", "weight" => 1}
+        ]
+      )
 
-    Repo.query!(
-      "INSERT INTO experiment_assignments (game_id, player_id, variant) VALUES ($1::uuid, $2::uuid, 'A'), ($1::uuid, $3::uuid, 'B')",
-      [dump_uuid(game.id), dump_uuid(player_a.id), dump_uuid(player_b.id)]
-    )
+    {:ok, _} = Chronogame.Experiments.set_status(experiment, "running")
+
+    now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
+
+    Repo.insert_all("experiment_assignments", [
+      %{
+        id: Ecto.UUID.bingenerate(),
+        game_id: dump_uuid(game.id),
+        experiment_id: dump_uuid(experiment.id),
+        player_key: "cohort-a",
+        variant_key: "A",
+        assignment_version: 1,
+        assigned_at: now,
+        inserted_at: now,
+        updated_at: now
+      },
+      %{
+        id: Ecto.UUID.bingenerate(),
+        game_id: dump_uuid(game.id),
+        experiment_id: dump_uuid(experiment.id),
+        player_key: "cohort-b",
+        variant_key: "B",
+        assignment_version: 1,
+        assigned_at: now,
+        inserted_at: now,
+        updated_at: now
+      }
+    ])
 
     report =
       Retention.report(game.id,
