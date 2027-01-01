@@ -14,6 +14,7 @@ defmodule Chronogame.Sessions do
   alias Chronogame.Feedback.Entry
   alias Chronogame.Players.Session
   alias Chronogame.Repo
+  alias Chronogame.Replays.Chunk
 
   def list_game_sessions(game_id, opts \\ []) do
     limit = Keyword.get(opts, :limit, 50)
@@ -72,7 +73,7 @@ defmodule Chronogame.Sessions do
       from s in Session,
         where: s.game_id == ^game_id and s.session_id == ^session_id,
         preload: [:player]
-    )
+    ) || stub_session(game_id, session_id)
   end
 
   def session_events(game_id, session_id) do
@@ -92,12 +93,13 @@ defmodule Chronogame.Sessions do
         events = session_events(game_id, session_id)
         timeline = annotate_timeline(events)
         groups = group_attempts(timeline)
+        summary = summarize(session, events, game_id)
 
         %{
           session: session,
           events: timeline,
           groups: groups,
-          summary: summarize(session, events, game_id)
+          summary: summary
         }
     end
   end
@@ -168,6 +170,45 @@ defmodule Chronogame.Sessions do
     }
   end
 
+  defp stub_session(game_id, session_id) do
+    crash =
+      Repo.one(
+        from c in CrashEvent,
+          where: c.game_id == ^game_id and c.session_id == ^session_id,
+          order_by: [asc: c.occurred_at],
+          limit: 1,
+          preload: [:player]
+      )
+
+    chunk =
+      Repo.one(
+        from ch in Chunk,
+          where: ch.game_id == ^game_id and ch.session_id == ^session_id,
+          order_by: [asc: ch.seq],
+          limit: 1,
+          preload: [:player]
+      )
+
+    started_at =
+      (chunk && chunk.started_at) || (crash && crash.occurred_at)
+
+    if started_at do
+      player = (chunk && chunk.player) || (crash && crash.player)
+
+      %Session{
+        game_id: game_id,
+        session_id: session_id,
+        player_id: player && player.id,
+        player: player,
+        platform: (crash && crash.platform) || nil,
+        app_version: (crash && crash.release) || nil,
+        started_at: started_at,
+        last_event_at: (crash && crash.occurred_at) || started_at,
+        event_count: 0
+      }
+    end
+  end
+
   defp session_crashes(game_id, session) do
     query =
       from c in CrashEvent,
@@ -191,7 +232,9 @@ defmodule Chronogame.Sessions do
           from c in query, where: false
       end
 
-    Repo.all(query)
+    query
+    |> Repo.all()
+    |> Enum.map(&Chronogame.Crashes.ensure_session_link/1)
   end
 
   defp session_feedback(game_id, session) do

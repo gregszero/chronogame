@@ -85,6 +85,33 @@ The image is an orthographic top-down render fitted exactly to `bounds`, north u
 
 Maps are stored versioned. Dashboard image reads require an admin session.
 
+## Crash and error linking
+
+Loupe must set these Sentry tags on every crash or error event so the dashboard can open the matching replay:
+
+| Tag | When | Value |
+| --- | --- | --- |
+| `chronogame.session_id` | Always | The same `session_id` sent on analytics events and replay chunks |
+| `chronogame.attempt_id` | While a case is active | The current case `attempt_id` |
+
+Example Sentry scope:
+
+```
+Sentry.set_tag("chronogame.session_id", session_id)
+Sentry.set_tag("chronogame.attempt_id", attempt_id)  # omit in menus
+```
+
+The server resolves a session in this order:
+
+1. `chronogame.session_id` tag (preferred)
+2. Sentry `contexts.session.id`, then legacy `session_id` tag / extra
+3. The player's session whose time window covers the crash timestamp
+4. A replay chunk for that player covering the same window
+
+The resolved `session_id` and `attempt_id` are stored on the crash row at ingest. If the session or replay arrives later, the link is filled in lazily and cached.
+
+On the issue event page, **Open replay** opens the session player a few seconds before the crash timestamp and draws a crash marker on the timeline. If no replay chunks exist, the session event timeline is shown instead. The issue page lists affected sessions that have replays. When `chronogame.attempt_id` is present, it links to that attempt's events on the session page.
+
 ## Playback
 
 The dashboard session page draws the map image for the matching `map_version`, or a grid if none is uploaded. Camera frames with `fp` draw that ground polygon. Without `fp`, the player falls back to a rectangle from `x`, `y`, `zoom`, and `yaw`. Follow-camera mode fits and rotates to `fp` / `yaw`. Overview mode shows the whole map with the view polygon. `state` frames appear as scrubber segments.

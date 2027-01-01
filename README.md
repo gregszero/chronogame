@@ -203,6 +203,8 @@ Sentry.init({
 
 The SDK posts to `/api/<project_id>/envelope/`. Uncompressed bodies and gzip or deflate are accepted. Native symbolication is not in v1. See [docs/symbolication.md](docs/symbolication.md).
 
+Set Sentry tags `chronogame.session_id` and, during a case, `chronogame.attempt_id` so crash events link to the matching session replay. See [docs/replays.md](docs/replays.md).
+
 ### Feedback
 
 `POST /api/v1/feedback` stores a rating, text, optional `map_id`, and optional screenshot key. Feedback is kept even when the player has opted out of analytics. Screenshot uploads use `POST /api/v1/feedback/uploads`.

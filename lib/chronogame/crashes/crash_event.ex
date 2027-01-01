@@ -8,6 +8,8 @@ defmodule Chronogame.Crashes.CrashEvent do
   schema "crash_events" do
     field :event_id, :string
     field :session_id, :string
+    field :attempt_id, :string
+    field :session_link_source, :string
     field :release, :string
     field :platform, :string
     field :level, :string
@@ -32,6 +34,8 @@ defmodule Chronogame.Crashes.CrashEvent do
       :player_id,
       :event_id,
       :session_id,
+      :attempt_id,
+      :session_link_source,
       :release,
       :platform,
       :level,

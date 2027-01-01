@@ -3,6 +3,7 @@ defmodule ChronogameWeb.DashboardLive.Session do
   import ChronogameWeb.DashboardComponents
 
   alias Chronogame.Analytics.Payload
+  alias Chronogame.Crashes.SessionLink
   alias Chronogame.Maps
   alias Chronogame.Replays
   alias Chronogame.Sessions
@@ -21,6 +22,15 @@ defmodule ChronogameWeb.DashboardLive.Session do
       detail ->
         replay = Replays.load_session_replay(socket.assigns.current_game.id, session_id, limit: 8)
         map = Maps.map_for_replay(socket.assigns.current_game.id, replay.map, replay.map_version)
+        origin = replay.origin || detail.session.started_at
+
+        crash_markers =
+          SessionLink.crash_markers(
+            socket.assigns.current_game.id,
+            session_id,
+            detail.summary.crashes,
+            origin
+          )
 
         {:ok,
          socket
@@ -33,7 +43,37 @@ defmodule ChronogameWeb.DashboardLive.Session do
          |> assign(:follow_camera, false)
          |> assign(:replay, replay)
          |> assign(:replay_map, map)
+         |> assign(:has_replay?, replay.has_replay?)
+         |> assign(:crash_markers, crash_markers)
+         |> assign(:seek_ms, 0)
+         |> assign(:highlight_crash, nil)
+         |> assign(:attempt_filter, nil)
          |> assign(:state_segments, state_segments(replay.frames))}
+    end
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    if socket.assigns[:detail] do
+      seek_ms = parse_seq(params["seek"] || 0)
+      attempt = blank_to_nil(params["attempt"])
+      crash = blank_to_nil(params["crash"])
+
+      socket =
+        socket
+        |> assign(:seek_ms, seek_ms)
+        |> assign(:attempt_filter, attempt)
+        |> assign(:highlight_crash, crash)
+        |> maybe_seek_cursor(seek_ms)
+        |> push_event("replay:seek", %{
+          t: seek_ms,
+          crash: crash,
+          markers: socket.assigns.crash_markers
+        })
+
+      {:noreply, socket}
+    else
+      {:noreply, socket}
     end
   end
 
@@ -215,12 +255,23 @@ defmodule ChronogameWeb.DashboardLive.Session do
       </section>
 
       <section
+        :if={!@has_replay?}
+        id="replay-missing"
+        class="mt-4 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100"
+      >
+        No replay is stored for this session. The event timeline below is shown instead.
+      </section>
+
+      <section
+        :if={@has_replay?}
         id="replay-player"
         phx-hook="ReplayPlayer"
         phx-update="ignore"
         data-bounds={Jason.encode!(@replay.bounds || %{})}
         data-viewport={Jason.encode!(@replay.viewport || %{})}
         data-map-url={@replay_map && Maps.image_url(@replay_map)}
+        data-seek-ms={@seek_ms}
+        data-crash-markers={Jason.encode!(@crash_markers)}
         class="mt-4 grid gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 lg:grid-cols-[2fr_1fr]"
       >
         <canvas id="replay-canvas" width="960" height="540" class="w-full rounded-xl bg-[#0b1224]"></canvas>
@@ -239,15 +290,33 @@ defmodule ChronogameWeb.DashboardLive.Session do
       </section>
 
       <section class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
-        <div class="mb-3 flex h-3 overflow-hidden rounded-full bg-black/30">
+        <div class="relative mb-3 h-3 overflow-hidden rounded-full bg-black/30">
+          <div class="flex h-3 overflow-hidden rounded-full">
+            <div
+              :for={segment <- @state_segments}
+              class={segment_class(segment.screen)}
+              style={"width: #{segment.width}%"}
+              title={segment.screen}
+            >
+            </div>
+          </div>
           <div
-            :for={segment <- @state_segments}
-            class={segment_class(segment.screen)}
-            style={"width: #{segment.width}%"}
-            title={segment.screen}
+            :for={marker <- @crash_markers}
+            id={"crash-marker-#{marker.event_id}"}
+            class={[
+              "absolute top-0 h-3 w-1.5 -translate-x-1/2 rounded-sm bg-rose-400",
+              @highlight_crash == marker.event_id && "ring-2 ring-white"
+            ]}
+            style={"left: #{marker_left(marker, @crash_markers, @replay.frames)}%"}
+            title={"Crash #{marker.title}"}
           >
           </div>
         </div>
+        <ul :if={@crash_markers != []} id="session-crash-markers" class="mb-3 space-y-1 text-xs">
+          <li :for={marker <- @crash_markers} class="text-rose-300">
+            Crash at +{format_offset_ms(marker.t_ms)} · {marker.title}
+          </li>
+        </ul>
         <div class="flex flex-wrap items-center gap-3">
           <button
             id="replay-follow"
@@ -301,8 +370,19 @@ defmodule ChronogameWeb.DashboardLive.Session do
       </section>
 
       <div class="mt-4 space-y-4">
+        <p :if={@attempt_filter} id="attempt-filter-banner" class="text-sm text-cyan-200">
+          Showing attempt {@attempt_filter}
+        </p>
+        <p
+          :if={@attempt_filter && visible_groups(@detail.groups, @attempt_filter) == []}
+          id="attempt-filter-empty"
+          class="text-sm text-slate-500"
+        >
+          No events in this session are tagged with that attempt.
+        </p>
         <section
-          :for={group <- @detail.groups}
+          :for={group <- visible_groups(@detail.groups, @attempt_filter)}
+          id={group.attempt_id && "attempt-#{group.attempt_id}"}
           class="rounded-2xl border border-white/10 bg-white/5 p-4"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -458,4 +538,37 @@ defmodule ChronogameWeb.DashboardLive.Session do
       :error -> 0
     end
   end
+
+  defp maybe_seek_cursor(socket, seek_ms) when seek_ms > 0 do
+    events = socket.assigns.detail.events
+
+    index =
+      events
+      |> Enum.with_index()
+      |> Enum.find_value(0, fn {event, idx} -> if event.offset_ms >= seek_ms, do: idx end)
+
+    assign(socket, :cursor, index)
+  end
+
+  defp maybe_seek_cursor(socket, _), do: socket
+
+  defp visible_groups(groups, nil), do: groups
+  defp visible_groups(groups, ""), do: groups
+
+  defp visible_groups(groups, attempt_id) do
+    Enum.filter(groups, &(&1.attempt_id == attempt_id))
+  end
+
+  defp marker_left(marker, markers, frames) do
+    max_t =
+      [marker.t_ms | Enum.map(markers, & &1.t_ms) ++ Enum.map(frames, &(&1["t"] || 0))]
+      |> Enum.max(fn -> 1 end)
+      |> max(1)
+
+    min(marker.t_ms / max_t * 100, 100)
+  end
+
+  defp blank_to_nil(nil), do: nil
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
 end

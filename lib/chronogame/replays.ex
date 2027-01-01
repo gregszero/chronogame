@@ -85,6 +85,8 @@ defmodule Chronogame.Replays do
       end)
 
     first = List.first(chunks) || List.first(list_chunks(game_id, session_id))
+    origin = first && session_origin(game_id, session_id)
+    frames = Enum.map(frames, &put_session_time(&1, origin, chunks))
 
     %{
       chunks: chunks,
@@ -94,9 +96,25 @@ defmodule Chronogame.Replays do
       map: first && first.map,
       map_version: first && first.map_version,
       next_seq: chunks |> List.last() |> then(&(&1 && &1.seq)),
-      done?: length(chunks) < limit
+      done?: length(chunks) < limit,
+      origin: origin,
+      has_replay?: not is_nil(first)
     }
   end
+
+  def session_origin(game_id, session_id) do
+    Repo.one(
+      from c in Chunk,
+        where: c.game_id == ^game_id and c.session_id == ^session_id,
+        select: min(c.started_at)
+    )
+  end
+
+  def has_replay?(game_id, session_id) when is_binary(session_id) and session_id != "" do
+    Repo.exists?(from c in Chunk, where: c.game_id == ^game_id and c.session_id == ^session_id)
+  end
+
+  def has_replay?(_, _), do: false
 
   def delete_player_replays(game_id, player_id, install_id) do
     chunks =
@@ -150,6 +168,17 @@ defmodule Chronogame.Replays do
                })
                |> Repo.insert() do
           Chronogame.Heatmaps.ingest_replay_chunk(game, player, attrs, attrs.frames)
+
+          Chronogame.Crashes.SessionLink.backfill_from_replay(game.id, %Chunk{
+            player_id: player && player.id,
+            install_id: attrs.install_id,
+            session_id: attrs.session_id,
+            attempt_id: attrs.attempt_id,
+            started_at: attrs.started_at,
+            t_min: attrs.t_min,
+            t_max: attrs.t_max
+          })
+
           {:ok, %{status: "accepted", session_id: attrs.session_id, seq: attrs.seq}}
         else
           {:error, %Ecto.Changeset{}} ->
@@ -296,4 +325,20 @@ defmodule Chronogame.Replays do
   defp blank_to_nil(value), do: to_string(value)
 
   def frame_kinds, do: @frame_kinds
+
+  defp put_session_time(frame, nil, _chunks), do: frame
+
+  defp put_session_time(frame, origin, chunks) do
+    seq = frame["seq"]
+    chunk = Enum.find(chunks, &(&1.seq == seq))
+    chunk_offset = chunk_offset_ms(chunk, origin)
+    t = parse_int(frame["t"]) || 0
+    Map.put(frame, "t", t + chunk_offset)
+  end
+
+  defp chunk_offset_ms(nil, _origin), do: 0
+
+  defp chunk_offset_ms(%Chunk{started_at: started_at}, origin) do
+    max(DateTime.diff(started_at, origin, :millisecond), 0)
+  end
 end

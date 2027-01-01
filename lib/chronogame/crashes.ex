@@ -8,7 +8,7 @@ defmodule Chronogame.Crashes do
 
   import Ecto.Query, warn: false
   alias Chronogame.Repo
-  alias Chronogame.Crashes.{CrashEvent, Envelope, Fingerprint, Issue}
+  alias Chronogame.Crashes.{CrashEvent, Envelope, Fingerprint, Issue, SessionLink}
   alias Chronogame.Players
   alias Chronogame.Storage
 
@@ -51,7 +51,8 @@ defmodule Chronogame.Crashes do
       {:ok, %{id: existing.event_id, stored: true, duplicate: true, issue_id: existing.issue_id}}
     else
       {fingerprint, _material} = Fingerprint.compute(event)
-      {player, session_id, user_key} = resolve_player(game, event)
+      {player, user_key} = resolve_player(game, event)
+      {:ok, link} = SessionLink.resolve(game.id, player, event, occurred_at)
       stored_attachments = store_attachments(game, event_id, attachments)
 
       Repo.transact(fn ->
@@ -63,7 +64,9 @@ defmodule Chronogame.Crashes do
           issue_id: issue.id,
           player_id: player && player.id,
           event_id: event_id,
-          session_id: session_id,
+          session_id: link.session_id,
+          attempt_id: link.attempt_id,
+          session_link_source: link.source,
           release: event["release"],
           platform: event["platform"],
           level: event["level"] || "error",
@@ -139,6 +142,7 @@ defmodule Chronogame.Crashes do
         limit: 1,
         preload: [:player]
     )
+    |> maybe_link()
   end
 
   def list_issue_events(issue_id, limit \\ 20) do
@@ -149,7 +153,36 @@ defmodule Chronogame.Crashes do
         limit: ^limit,
         preload: [:player]
     )
+    |> Enum.map(&maybe_link/1)
   end
+
+  def get_issue_event!(issue_id, event_id) when is_binary(event_id) do
+    normalized = event_id |> String.replace("-", "") |> String.downcase()
+
+    Repo.one!(
+      from e in CrashEvent,
+        where: e.issue_id == ^issue_id and e.event_id == ^normalized,
+        preload: [:player, :issue]
+    )
+    |> maybe_link()
+  end
+
+  def list_session_crashes(game_id, session_id) when is_binary(session_id) do
+    Repo.all(
+      from e in CrashEvent,
+        where: e.game_id == ^game_id and e.session_id == ^session_id,
+        order_by: [asc: e.occurred_at],
+        preload: [:issue]
+    )
+  end
+
+  def list_issue_replay_sessions(game_id, issue_id) do
+    SessionLink.list_issue_replay_sessions(game_id, issue_id)
+  end
+
+  def replay_target(%CrashEvent{} = crash), do: SessionLink.replay_target(crash)
+
+  def ensure_session_link(%CrashEvent{} = crash), do: SessionLink.ensure_cached(crash)
 
   def set_status(%Issue{} = issue, status) when status in ~w(unresolved resolved ignored) do
     issue
@@ -285,14 +318,11 @@ defmodule Chronogame.Crashes do
 
   defp resolve_player(game, event) do
     user = event["user"] || %{}
+    tags = tags(event)
 
     install_id =
-      user["id"] || user["username"] || get_in(event, ["tags", "install_id"]) ||
+      user["id"] || user["username"] || tags["install_id"] || tags["chronogame.install_id"] ||
         get_in(event, ["extra", "install_id"])
-
-    session_id =
-      get_in(event, ["contexts", "session", "id"]) || get_in(event, ["tags", "session_id"]) ||
-        get_in(event, ["extra", "session_id"])
 
     player =
       if is_binary(install_id) and install_id != "" do
@@ -312,8 +342,11 @@ defmodule Chronogame.Crashes do
       end
 
     user_key = (player && player.install_id) || install_id
-    {player, session_id, user_key}
+    {player, user_key}
   end
+
+  defp maybe_link(nil), do: nil
+  defp maybe_link(%CrashEvent{} = crash), do: SessionLink.ensure_cached(crash)
 
   defp store_attachments(game, event_id, attachments) do
     Enum.map(attachments, fn item ->

@@ -16,11 +16,17 @@ export const ReplayPlayer = {
     this.image = null
     this.bounds = parseJSON(this.el.dataset.bounds) || {min_x: 0, min_y: 0, max_x: 1, max_y: 1}
     this.viewport = parseJSON(this.el.dataset.viewport) || {w: 1280, h: 720}
-    this.timeMs = 0
+    this.timeMs = parseInt(this.el.dataset.seekMs || "0", 10) || 0
+    this.crashMarkers = parseJSON(this.el.dataset.crashMarkers) || []
     this.loadImage(this.el.dataset.mapUrl)
     this.handleEvent("replay:frames", payload => this.addFrames(payload))
     this.handleEvent("replay:time", payload => {
       this.timeMs = payload.t || 0
+      this.draw()
+    })
+    this.handleEvent("replay:seek", payload => {
+      this.timeMs = payload.t || 0
+      if (payload.markers) this.crashMarkers = payload.markers
       this.draw()
     })
     this.handleEvent("replay:mode", payload => {
@@ -81,6 +87,7 @@ export const ReplayPlayer = {
     this.drawHints()
     this.drawFinds()
     this.drawGesture()
+    this.drawCrashMarkers()
     this.drawLog()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
   },
@@ -188,13 +195,31 @@ export const ReplayPlayer = {
     }
   },
 
+  drawCrashMarkers() {
+    const ctx = this.ctx
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    const active = (this.crashMarkers || []).filter(marker => (marker.t_ms || 0) <= this.timeMs + 50)
+    if (active.length > 0) {
+      ctx.fillStyle = "rgba(251, 113, 133, 0.92)"
+      ctx.fillRect(12, 12, 118, 24)
+      ctx.fillStyle = "#0b1224"
+      ctx.font = "12px sans-serif"
+      ctx.fillText("Crash nearby", 22, 28)
+    }
+    ctx.restore()
+  },
+
   drawLog() {
     if (!this.log) return
+    const crashRows = (this.crashMarkers || [])
+      .filter(marker => (marker.t_ms || 0) <= this.timeMs + 50)
+      .map(marker => `${marker.t_ms || 0}ms crash ${marker.title || marker.event_id || ""}`)
     const rows = this.frames
       .filter(f => (f.t || 0) <= this.timeMs && ["ui", "state", "hint", "found", "marker"].includes(f.k))
       .slice(-12)
       .map(f => `${f.t || 0}ms ${labelFor(f)}`)
-    this.log.textContent = rows.join("\n") || "No UI events yet"
+    this.log.textContent = crashRows.concat(rows).join("\n") || "No UI events yet"
   },
 }
 
