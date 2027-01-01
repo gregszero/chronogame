@@ -55,6 +55,28 @@ defmodule ChronogameWeb.DashboardComponents do
 
   def format_dt(other), do: to_string(other)
 
+  def format_duration_ms(ms) when is_integer(ms) and ms >= 0 do
+    seconds = div(ms, 1000)
+    hours = div(seconds, 3600)
+    minutes = div(rem(seconds, 3600), 60)
+    secs = rem(seconds, 60)
+
+    cond do
+      hours > 0 -> "#{hours}h #{minutes}m #{secs}s"
+      minutes > 0 -> "#{minutes}m #{secs}s"
+      true -> "#{secs}s"
+    end
+  end
+
+  def format_duration_ms(_), do: "—"
+
+  def format_offset_ms(ms) when is_integer(ms) do
+    seconds = ms / 1000
+    :erlang.float_to_binary(seconds, decimals: 1) <> "s"
+  end
+
+  def format_offset_ms(_), do: "—"
+
   defp to_number(%Decimal{} = value), do: Decimal.to_float(value)
   defp to_number(value) when is_integer(value), do: value
   defp to_number(value) when is_float(value), do: value

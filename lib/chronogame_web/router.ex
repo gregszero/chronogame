@@ -59,6 +59,8 @@ defmodule ChronogameWeb.Router do
     options "/feedback/uploads", OptionsController, :ok
     options "/privacy/opt-out", OptionsController, :ok
     options "/privacy/delete", OptionsController, :ok
+    options "/replays/chunks", OptionsController, :ok
+    options "/maps/:map_id", OptionsController, :ok
     options "/uploads/:token", OptionsController, :ok
   end
 
@@ -71,6 +73,8 @@ defmodule ChronogameWeb.Router do
     post "/feedback/uploads", FeedbackController, :upload
     post "/privacy/opt-out", PrivacyController, :opt_out
     post "/privacy/delete", PrivacyController, :delete_player
+    post "/replays/chunks", ReplayController, :create
+    put "/maps/:map_id", MapController, :upload
   end
 
   scope "/api/v1", ChronogameWeb.Api do
@@ -106,11 +110,14 @@ defmodule ChronogameWeb.Router do
       live "/dashboard/games/:game_slug", DashboardLive.Overview, :game
       live "/dashboard/games/:game_slug/events", DashboardLive.Events, :game
       live "/dashboard/games/:game_slug/explorer", DashboardLive.Explorer, :game
+      live "/dashboard/games/:game_slug/sessions", DashboardLive.Sessions, :index
+      live "/dashboard/games/:game_slug/sessions/:id", DashboardLive.Session, :show
       live "/dashboard/games/:game_slug/players", DashboardLive.Players, :index
       live "/dashboard/games/:game_slug/players/:id", DashboardLive.Player, :show
       live "/dashboard/games/:game_slug/issues", DashboardLive.Issues, :index
       live "/dashboard/games/:game_slug/issues/:id", DashboardLive.Issue, :show
       live "/dashboard/games/:game_slug/feedback", DashboardLive.Feedback, :index
+      live "/dashboard/games/:game_slug/maps", DashboardLive.Maps, :index
       live "/dashboard/games/:game_slug/settings", DashboardLive.GameSettings, :show
 
       live "/admins/settings", AdminLive.Settings, :edit
@@ -126,6 +133,7 @@ defmodule ChronogameWeb.Router do
     )
 
     get "/dashboard/files/*path", DashboardFileController, :show
+    get "/dashboard/maps/:id", DashboardMapController, :show
 
     post "/admins/update-password", AdminSessionController, :update_password
   end

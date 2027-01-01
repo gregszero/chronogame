@@ -31,6 +31,7 @@ defmodule Chronogame.Privacy do
       delete_events_batched(game_id, player_id, player.install_id)
       delete_crash_data(game_id, player_id, player.install_id)
       delete_feedback(game_id, player_id)
+      Chronogame.Replays.delete_player_replays(game_id, player_id, player.install_id)
       delete_sessions(player_id)
       anonymize_player(player)
       {:ok, :deleted}

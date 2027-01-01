@@ -1,0 +1,90 @@
+# Replay contract v1
+
+Loupe is a 3D game with a tilted perspective camera over a ground plane. This document is the server contract the client implements.
+
+World coordinates are ground-plane units `{x, y}` where `y` is Godot world `z`.
+
+## Auth
+
+Game clients send the per-game API key as `x-api-key` or `Authorization: Bearer`. Gzip request bodies are accepted (`Content-Encoding: gzip`).
+
+## Ingest chunks
+
+`POST /api/v1/replays/chunks`
+
+JSON body:
+
+```json
+{
+  "session_id": "sess-9",
+  "player_id": "device-123",
+  "attempt_id": "att-1",
+  "map": "harbor",
+  "map_version": "c3",
+  "seq": 0,
+  "started_at": "2027-01-01T12:00:55Z",
+  "viewport": {"w": 1280, "h": 720},
+  "bounds": {"min_x": -12.5, "min_y": 4.0, "max_x": 18.0, "max_y": 22.5},
+  "frames": []
+}
+```
+
+- `attempt_id` and `map` may be null for menus.
+- `map_version` is the game `content_version` string.
+- `seq` is an integer, monotonic per session, starting at 0.
+- `started_at` is ISO8601 with any fractional precision, `Z` or offset.
+- `bounds` is required for Loupe. Generic games may send `world: {w, h}` instead; the server stores that as bounds from `(0,0)` to `(w,h)`.
+- `viewport` is the screen size in pixels. `tap.sx` / `tap.sy` use this space.
+
+Each frame has `t` in milliseconds since `started_at` and `k` for kind:
+
+| `k` | Fields |
+| --- | --- |
+| `cam` | `x`, `y`, `zoom`, `yaw`, `fp` (4 ground corners, clockwise from top-left). Send on change, at most ~15 Hz. |
+| `tap` | `x`, `y` ground point under the finger, or the hit object position when `r=found`. `sx`, `sy` viewport pixels. `r` is `found`, `wrong`, `ui`, or `none`. Optional `obj`. |
+| `drag_start` / `drag_end` | |
+| `pinch_start` / `pinch_end` | `zoom` |
+| `ui` | `id`, e.g. `hint_button`, `pause`, `settings` |
+| `hint` | `target`, optional `x`, `y` |
+| `found` | `obj`, `x`, `y` |
+| `focus` | `on` boolean |
+| `marker` | `label` |
+| `state` | `screen`: `menu`, `level_select`, `case`, `results`, or `pause` |
+
+Idempotent on `(session_id, seq)`. A duplicate seq is accepted with no effect.
+
+Per-chunk size cap is 512 KB. Larger bodies return HTTP 413.
+
+If the player has `analytics_opt_out`, the chunk is not stored and the reply status is `opted_out`.
+
+Response is HTTP 202:
+
+```json
+{"status": "accepted", "session_id": "sess-9", "seq": 0}
+```
+
+`status` is `accepted`, `duplicate`, `opted_out`, or `rejected`.
+
+## Storage
+
+Raw chunk JSON is stored in S3 when configured, otherwise on the local uploads volume. Postgres table `replay_chunks` indexes `session_id`, `attempt_id`, `map`, `seq`, time range, and byte size. Replays are kept forever. LGPD privacy delete removes a player's chunks and stored files.
+
+## Map images
+
+`PUT /api/v1/maps/:map_id` with the game API key.
+
+Multipart:
+
+- `image`: WebP preferred; PNG and JPEG are accepted. Max 8 MB. Longest side at most 2048 px.
+- `meta`: JSON `{version, bounds: {min_x, min_y, max_x, max_y}, name?}`. `version` is the same `content_version` string used as replay `map_version`.
+
+The image is an orthographic top-down render fitted exactly to `bounds`, north up. Ground coordinates map onto the image linearly:
+
+- image x = `(x - min_x) / (max_x - min_x) * width`
+- image y = `(max_y - y) / (max_y - min_y) * height`
+
+Maps are stored versioned. Dashboard image reads require an admin session.
+
+## Playback
+
+The dashboard session page draws the map image for the matching `map_version`, or a grid if none is uploaded. Camera frames with `fp` draw that ground polygon. Without `fp`, the player falls back to a rectangle from `x`, `y`, `zoom`, and `yaw`. Follow-camera mode fits and rotates to `fp` / `yaw`. Overview mode shows the whole map with the view polygon. `state` frames appear as scrubber segments.
