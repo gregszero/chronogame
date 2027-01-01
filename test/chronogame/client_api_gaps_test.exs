@@ -309,6 +309,16 @@ defmodule Chronogame.ClientApiGapsTest do
     assert updated.strict_event_schema
   end
 
+  test "CORS settings reject wildcard origins", %{game: game} do
+    {:error, changeset} =
+      Games.update_game(game, %{cors_origins: ["https://*.example.com"]})
+
+    assert changeset.errors[:cors_origins]
+
+    {:error, changeset} = Games.update_game(game, %{cors_origins: ["http://localhost:*"]})
+    assert changeset.errors[:cors_origins]
+  end
+
   defp sample_event(install_id) do
     %{
       "event_id" => Ecto.UUID.generate(),
