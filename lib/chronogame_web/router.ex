@@ -21,18 +21,22 @@ defmodule ChronogameWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :api_preflight do
+    plug ChronogameWeb.Plugs.Cors, enforce: true
+  end
+
   pipeline :api_game do
-    plug ChronogameWeb.Plugs.Cors
+    plug ChronogameWeb.Plugs.Cors, enforce: true
     plug :accepts, ["json"]
     plug ChronogameWeb.Plugs.ApiKeyAuth
   end
 
   pipeline :sentry do
-    plug ChronogameWeb.Plugs.Cors
+    plug ChronogameWeb.Plugs.Cors, enforce: true
   end
 
   pipeline :uploads do
-    plug ChronogameWeb.Plugs.Cors
+    plug ChronogameWeb.Plugs.Cors, enforce: true
   end
 
   scope "/", ChronogameWeb do
@@ -47,8 +51,21 @@ defmodule ChronogameWeb.Router do
   end
 
   scope "/api/v1", ChronogameWeb.Api do
+    pipe_through :api_preflight
+
+    options "/config", OptionsController, :ok
+    options "/events", OptionsController, :ok
+    options "/feedback", OptionsController, :ok
+    options "/feedback/uploads", OptionsController, :ok
+    options "/privacy/opt-out", OptionsController, :ok
+    options "/privacy/delete", OptionsController, :ok
+    options "/uploads/:token", OptionsController, :ok
+  end
+
+  scope "/api/v1", ChronogameWeb.Api do
     pipe_through :api_game
 
+    get "/config", ConfigController, :show
     post "/events", EventController, :create
     post "/feedback", FeedbackController, :create
     post "/feedback/uploads", FeedbackController, :upload
@@ -106,6 +123,8 @@ defmodule ChronogameWeb.Router do
     oban_dashboard("/admin/oban",
       on_mount: [{ChronogameWeb.AdminAuth, :require_authenticated}]
     )
+
+    get "/dashboard/files/*path", DashboardFileController, :show
 
     post "/admins/update-password", AdminSessionController, :update_password
   end

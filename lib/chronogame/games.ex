@@ -5,7 +5,7 @@ defmodule Chronogame.Games do
 
   import Ecto.Query, warn: false
   alias Chronogame.Repo
-  alias Chronogame.Games.{ApiKey, Game}
+  alias Chronogame.Games.{ApiKey, EventSchema, Game}
 
   def list_games do
     Repo.all(from g in Game, order_by: [asc: g.name])
@@ -17,6 +17,13 @@ defmodule Chronogame.Games do
   def get_game_by_slug(_), do: nil
 
   def get_game_by_slug!(slug), do: Repo.get_by!(Game, slug: slug)
+
+  def get_game_by_sentry_project_id(project_id) do
+    case parse_project_id(project_id) do
+      {project_id, ""} -> Repo.get_by(Game, sentry_project_id: project_id)
+      _ -> nil
+    end
+  end
 
   def get_game_by_sentry(project_id, public_key) do
     with {project_id, ""} <- parse_project_id(project_id),
@@ -114,6 +121,87 @@ defmodule Chronogame.Games do
     "#{dsn_scheme(host)}://#{game.sentry_public_key}@#{host}/#{game.sentry_project_id}"
   end
 
+  def sdk_config(%Game{} = game, host) do
+    %{
+      slug: game.slug,
+      name: game.name,
+      platforms: game.platforms || [],
+      sentry_dsn: sentry_dsn(game, host),
+      sentry_project_id: game.sentry_project_id,
+      strict_event_schema: game.strict_event_schema || false,
+      cors_origins: game.cors_origins || [],
+      endpoints: %{
+        config: "/api/v1/config",
+        events: "/api/v1/events",
+        feedback: "/api/v1/feedback",
+        feedback_uploads: "/api/v1/feedback/uploads",
+        privacy_opt_out: "/api/v1/privacy/opt-out",
+        privacy_delete: "/api/v1/privacy/delete",
+        sentry_envelope: "/api/#{game.sentry_project_id}/envelope"
+      }
+    }
+  end
+
+  def origin_allowed?(%Game{} = game, origin) when is_binary(origin) do
+    normalized = normalize_origin(origin)
+    Enum.any?(game.cors_origins || [], &(normalize_origin(&1) == normalized))
+  end
+
+  def origin_allowed?(_, _), do: false
+
+  def origin_allowed_for_any_game?(origin) when is_binary(origin) do
+    normalized = normalize_origin(origin)
+
+    Game
+    |> Repo.all()
+    |> Enum.any?(&origin_allowed?(&1, normalized))
+  end
+
+  def origin_allowed_for_any_game?(_), do: false
+
+  def list_event_schemas(%Game{} = game) do
+    Repo.all(from s in EventSchema, where: s.game_id == ^game.id, order_by: [asc: s.name])
+  end
+
+  def get_event_schema(game_id, name) when is_binary(name) do
+    Repo.get_by(EventSchema, game_id: game_id, name: String.trim(name))
+  end
+
+  def event_schema_count(game_id) do
+    Repo.aggregate(from(s in EventSchema, where: s.game_id == ^game_id), :count)
+  end
+
+  def upsert_event_schema(%Game{} = game, attrs) do
+    attrs = stringify_keys(attrs) |> Map.put("game_id", game.id)
+    name = attrs["name"] |> to_string_safe() |> String.trim()
+
+    case get_event_schema(game.id, name) do
+      nil ->
+        %EventSchema{} |> EventSchema.changeset(attrs) |> Repo.insert()
+
+      schema ->
+        schema |> EventSchema.changeset(attrs) |> Repo.update()
+    end
+  end
+
+  def delete_event_schema(%EventSchema{} = schema), do: Repo.delete(schema)
+
+  def delete_event_schema(game_id, id) do
+    case Repo.get_by(EventSchema, id: id, game_id: game_id) do
+      nil -> {:error, :not_found}
+      schema -> Repo.delete(schema)
+    end
+  end
+
+  def normalize_origin(origin) when is_binary(origin) do
+    origin
+    |> String.trim()
+    |> String.trim_trailing("/")
+    |> String.downcase()
+  end
+
+  def normalize_origin(_), do: nil
+
   def hash_key(raw_key) do
     :crypto.hash(:sha256, raw_key) |> Base.encode16(case: :lower)
   end
@@ -148,6 +236,9 @@ defmodule Chronogame.Games do
   defp parse_project_id(id) when is_integer(id), do: {id, ""}
   defp parse_project_id(id) when is_binary(id), do: Integer.parse(id)
   defp parse_project_id(_), do: :error
+
+  defp to_string_safe(nil), do: ""
+  defp to_string_safe(value), do: to_string(value)
 
   defp stringify_keys(attrs) when is_map(attrs) do
     Map.new(attrs, fn

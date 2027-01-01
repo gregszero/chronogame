@@ -3,10 +3,12 @@ defmodule Chronogame.Storage do
   Object storage for crash attachments and feedback screenshots.
 
   Uses AWS S3 with presigned URLs when `AWS_S3_BUCKET` is set. Otherwise files
-  stay on local disk so development and tests do not need a bucket.
+  stay on local disk (`LOCAL_UPLOAD_ROOT`, `/app/uploads` in production) so
+  screenshot uploads keep working without a bucket.
   """
 
   @token_salt "chronogame-upload"
+  @default_max_upload_bytes 5_242_880
 
   def config, do: Application.get_env(:chronogame, __MODULE__, [])
 
@@ -16,12 +18,20 @@ defmodule Chronogame.Storage do
 
   def inline_limit, do: Keyword.get(config(), :attachment_inline_limit, 8_192)
 
+  def max_upload_bytes, do: Keyword.get(config(), :max_upload_bytes, @default_max_upload_bytes)
+
   def put(key, body, content_type \\ "application/octet-stream")
       when is_binary(key) and is_binary(body) do
-    case adapter() do
-      :s3 -> put_s3(key, body, content_type)
-      :local -> put_local(key, body)
-      _ -> {:error, :disabled}
+    cond do
+      byte_size(body) > max_upload_bytes() ->
+        {:error, :too_large}
+
+      true ->
+        case adapter() do
+          :s3 -> put_s3(key, body, content_type)
+          :local -> put_local(key, body)
+          _ -> {:error, :disabled}
+        end
     end
   end
 
@@ -154,6 +164,14 @@ defmodule Chronogame.Storage do
 
   defp local_path(key) do
     root = Keyword.get(config(), :local_root, "priv/uploads")
-    Path.join(root, key)
+    Path.join(root, safe_key(key))
+  end
+
+  defp safe_key(key) do
+    key
+    |> String.replace("\\", "/")
+    |> String.split("/", trim: true)
+    |> Enum.reject(&(&1 in [".", ".."]))
+    |> Path.join()
   end
 end

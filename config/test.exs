@@ -38,7 +38,8 @@ config :chronogame, :login_rate_limit, {1_000, 60_000}
 config :chronogame, Chronogame.Storage,
   adapter: :local,
   local_root: "tmp/test_uploads",
-  attachment_inline_limit: 8_192
+  attachment_inline_limit: 8_192,
+  max_upload_bytes: 5_242_880
 
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime

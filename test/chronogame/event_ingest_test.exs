@@ -25,13 +25,18 @@ defmodule Chronogame.EventIngestTest do
     body = json_response(conn1, 202)
     assert body["accepted"] == 2
     assert body["duplicates"] == 0
+    assert length(body["results"]) == 2
+    assert Enum.all?(body["results"], &(&1["status"] == "accepted"))
 
     conn2 =
       build_conn()
       |> put_req_header("x-api-key", key)
       |> post(~p"/api/v1/events", %{events: [event]})
 
-    assert json_response(conn2, 202)["duplicates"] == 1
+    dup = json_response(conn2, 202)
+    assert dup["duplicates"] == 1
+    assert hd(dup["results"])["status"] == "duplicate"
+    assert hd(dup["results"])["index"] == 0
 
     %{rows: [[count]]} =
       Repo.query!("SELECT COUNT(*) FROM events WHERE game_id = $1", [uuid(game.id)])

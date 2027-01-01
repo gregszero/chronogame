@@ -8,6 +8,7 @@ defmodule Chronogame.Analytics do
   import Ecto.Query, warn: false
   alias Chronogame.Repo
   alias Chronogame.Analytics.Event
+  alias Chronogame.Games
   alias Chronogame.Players
 
   @max_batch 100
@@ -25,19 +26,33 @@ defmodule Chronogame.Analytics do
         {:error, :batch_too_large}
 
       true ->
-        results = Enum.map(events, &ingest_one(game, &1, batch_opt_out))
+        results =
+          events
+          |> Enum.with_index()
+          |> Enum.map(fn {raw, index} ->
+            result_entry(index, ingest_one(game, raw, batch_opt_out))
+          end)
 
-        accepted = Enum.count(results, &match?({:ok, :accepted, _}, &1))
-        duplicates = Enum.count(results, &match?({:ok, :duplicate, _}, &1))
-        skipped = Enum.count(results, &match?({:ok, :opted_out, _}, &1))
-        errors = for {:error, reason} <- results, do: reason
+        accepted = Enum.count(results, &(&1.status == "accepted"))
+        duplicates = Enum.count(results, &(&1.status == "duplicate"))
+        skipped = Enum.count(results, &(&1.status == "opted_out"))
+        rejected = Enum.count(results, &(&1.status == "rejected"))
+
+        errors =
+          results
+          |> Enum.filter(&(&1.status == "rejected"))
+          |> Enum.map(fn result ->
+            %{event_id: result.event_id, reason: result.reason, index: result.index}
+          end)
 
         {:ok,
          %{
            accepted: accepted,
            duplicates: duplicates,
            opted_out: skipped,
-           errors: errors
+           rejected: rejected,
+           errors: errors,
+           results: results
          }}
     end
   end
@@ -46,6 +61,7 @@ defmodule Chronogame.Analytics do
     server_now = DateTime.utc_now()
 
     with {:ok, envelope} <- normalize_event(raw, server_now),
+         {:ok, envelope} <- apply_event_schema(game, envelope),
          {:ok, status} <- claim_event_id(game.id, envelope.event_id, server_now) do
       case status do
         :duplicate ->
@@ -55,6 +71,61 @@ defmodule Chronogame.Analytics do
           persist_claimed(game, envelope, batch_opt_out, server_now)
       end
     end
+  end
+
+  defp result_entry(index, {:ok, status, event_id}) do
+    %{index: index, event_id: event_id, status: Atom.to_string(status)}
+  end
+
+  defp result_entry(index, {:error, reason}) when is_map(reason) do
+    %{
+      index: index,
+      event_id: reason[:event_id] || reason["event_id"],
+      status: "rejected",
+      reason: reason[:reason] || reason["reason"] || "invalid event"
+    }
+  end
+
+  defp result_entry(index, {:error, reason}) do
+    %{index: index, event_id: nil, status: "rejected", reason: inspect(reason)}
+  end
+
+  defp apply_event_schema(game, envelope) do
+    schema = Games.get_event_schema(game.id, envelope.name)
+    registry_active? = Games.event_schema_count(game.id) > 0
+
+    cond do
+      schema ->
+        missing = missing_required_props(schema.required_props, envelope)
+
+        if missing == [] do
+          {:ok, Map.put(envelope, :schema_flag, "ok")}
+        else
+          {:error,
+           %{
+             event_id: envelope.event_id,
+             reason: "missing required props: #{Enum.join(missing, ", ")}"
+           }}
+        end
+
+      registry_active? and game.strict_event_schema ->
+        {:error, %{event_id: envelope.event_id, reason: "unknown event"}}
+
+      registry_active? ->
+        {:ok, Map.put(envelope, :schema_flag, "unknown")}
+
+      true ->
+        {:ok, Map.put(envelope, :schema_flag, nil)}
+    end
+  end
+
+  defp missing_required_props(required, envelope) do
+    payload = stringify(envelope.payload || %{})
+
+    Enum.filter(required || [], fn prop ->
+      value = Map.get(payload, prop)
+      is_nil(value) or value == ""
+    end)
   end
 
   def list_recent_events(opts \\ []) do
@@ -294,12 +365,20 @@ defmodule Chronogame.Analytics do
         device_tier: envelope.device_tier,
         locale: envelope.locale,
         entitlements: envelope.entitlements,
-        payload: envelope.payload
+        payload: envelope.payload,
+        schema_flag: envelope[:schema_flag]
       }
 
       {1, _} = Repo.insert_all("events", [row])
 
-      event = Map.merge(envelope, %{game_id: game.id, player_id: player_id, game_slug: game.slug})
+      event =
+        Map.merge(envelope, %{
+          game_id: game.id,
+          player_id: player_id,
+          game_slug: game.slug,
+          schema_flag: envelope[:schema_flag]
+        })
+
       broadcast_event(game, event)
       Chronogame.LiveActivity.track(game.id, envelope.session_id, player_id)
 

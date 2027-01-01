@@ -20,6 +20,7 @@ defmodule Chronogame.Analytics.Event do
     field :locale, :string
     field :entitlements, :map
     field :payload, :map
+    field :schema_flag, :string
 
     belongs_to :game, Chronogame.Games.Game
     belongs_to :player, Chronogame.Players.Player

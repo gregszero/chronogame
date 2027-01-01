@@ -10,10 +10,7 @@ defmodule ChronogameWeb.Api.FeedbackController do
       {:ok, entry} ->
         conn
         |> put_status(:created)
-        |> json(%{id: entry.id, rating: entry.rating})
-
-      {:error, :opted_out} ->
-        conn |> put_status(:accepted) |> json(%{status: "opted_out"})
+        |> json(%{id: entry.id, rating: entry.rating, map_id: entry.map_id})
 
       {:error, changeset} ->
         conn

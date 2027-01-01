@@ -32,7 +32,8 @@ config :chronogame, Oban,
 config :chronogame, Chronogame.Storage,
   adapter: :local,
   local_root: "priv/uploads",
-  attachment_inline_limit: 8_192
+  attachment_inline_limit: 8_192,
+  max_upload_bytes: 5_242_880
 
 config :ex_aws,
   json_codec: Jason,

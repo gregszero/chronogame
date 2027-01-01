@@ -1,7 +1,7 @@
 defmodule ChronogameWeb.BodyReader do
   @moduledoc """
   Caches the raw request body so Sentry envelope endpoints can parse it
-  after optional gzip decompression.
+  after optional gzip/deflate decompression.
   """
 
   def read_body(conn, opts) do
@@ -10,8 +10,16 @@ defmodule ChronogameWeb.BodyReader do
         {:ok, body, conn}
 
       _ ->
-        {:ok, body, conn} = Plug.Conn.read_body(conn, opts)
-        {:ok, body, Plug.Conn.assign(conn, :raw_body, body)}
+        case Plug.Conn.read_body(conn, opts) do
+          {:ok, body, conn} ->
+            {:ok, body, Plug.Conn.assign(conn, :raw_body, body)}
+
+          {:more, body, conn} ->
+            {:more, body, Plug.Conn.assign(conn, :raw_body, body)}
+
+          other ->
+            other
+        end
     end
   end
 end

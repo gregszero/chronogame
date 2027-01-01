@@ -2,6 +2,8 @@ defmodule ChronogameWeb.Plugs.MaybeGunzip do
   @moduledoc false
   import Plug.Conn
 
+  alias Chronogame.Crashes.Envelope
+
   def init(opts), do: opts
 
   def call(conn, _opts) do
@@ -11,30 +13,39 @@ defmodule ChronogameWeb.Plugs.MaybeGunzip do
       |> List.first()
       |> case do
         nil -> nil
-        value -> String.downcase(value)
+        value -> value |> String.downcase() |> String.trim()
       end
 
-    if encoding in ["gzip", "x-gzip"] do
-      {:ok, body, conn} = read_full_body(conn, "")
+    cond do
+      encoding in ["gzip", "x-gzip"] ->
+        decompress(conn, fn body -> Envelope.gunzip_if_needed(body, encoding) end)
 
-      case :zlib.gunzip(body) do
-        decompressed when is_binary(decompressed) ->
-          conn
-          |> assign(:raw_body, decompressed)
-          |> delete_req_header("content-encoding")
+      encoding == "deflate" ->
+        decompress(conn, &Envelope.inflate_if_needed/1)
 
-        _ ->
-          conn
-          |> send_resp(400, "invalid gzip body")
-          |> halt()
-      end
-    else
-      conn
+      true ->
+        conn
+    end
+  end
+
+  defp decompress(conn, decoder) do
+    {:ok, body, conn} = read_full_body(conn, "")
+
+    case decoder.(body) do
+      {:ok, decompressed} when is_binary(decompressed) ->
+        conn
+        |> assign(:raw_body, decompressed)
+        |> delete_req_header("content-encoding")
+
+      _ ->
+        conn
+        |> send_resp(400, "invalid compressed body")
+        |> halt()
     end
   rescue
     _ ->
       conn
-      |> send_resp(400, "invalid gzip body")
+      |> send_resp(400, "invalid compressed body")
       |> halt()
   end
 
