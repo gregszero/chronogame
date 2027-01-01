@@ -428,7 +428,7 @@ defmodule Chronogame.Analytics do
 
   def refresh_aggregates! do
     for view <-
-          ~w(events_per_game_hourly events_per_game_daily daily_active_players daily_sessions event_names_daily) do
+          ~w(events_per_game_hourly events_per_game_daily daily_active_players daily_sessions event_names_daily daily_player_app_versions) do
       Repo.query!("CALL refresh_continuous_aggregate('#{view}', NULL, NULL)")
     end
 
@@ -441,7 +441,12 @@ defmodule Chronogame.Analytics do
       player_id: envelope.player_id,
       platform: envelope.platform,
       app_version: envelope.app_version,
+      content_version: envelope.content_version,
       device_tier: envelope.device_tier,
+      device_model: envelope.device_model,
+      device_type: envelope.device_type,
+      os_name: envelope.os_name,
+      os_version: envelope.os_version,
       locale: envelope.locale,
       seen_at: to_usec(envelope.time)
     }
@@ -486,6 +491,10 @@ defmodule Chronogame.Analytics do
         content_version: envelope.content_version,
         platform: envelope.platform,
         device_tier: envelope.device_tier,
+        device_model: envelope.device_model,
+        device_type: envelope.device_type,
+        os_name: envelope.os_name,
+        os_version: envelope.os_version,
         locale: envelope.locale,
         entitlements: envelope.entitlements,
         payload: envelope.payload,
@@ -603,6 +612,10 @@ defmodule Chronogame.Analytics do
        content_version: blank_to_nil(raw["content_version"]),
        platform: blank_to_nil(raw["platform"]),
        device_tier: blank_to_nil(raw["device_tier"]),
+       device_model: blank_to_nil(raw["device_model"]),
+       device_type: blank_to_nil(raw["device_type"]),
+       os_name: blank_to_nil(raw["os_name"]),
+       os_version: blank_to_nil(raw["os_version"]),
        locale: blank_to_nil(raw["locale"]),
        entitlements: map_or_empty(raw["entitlements"]),
        payload: map_or_empty(raw["payload"]),

@@ -13,7 +13,7 @@ defmodule Chronogame.Players do
 
     query =
       from p in Player,
-        where: p.game_id == ^game_id,
+        where: p.game_id == ^game_id and is_nil(p.anonymized_at),
         order_by: [desc: p.last_seen_at],
         limit: ^limit
 
@@ -57,12 +57,25 @@ defmodule Chronogame.Players do
             existing
         end
 
+      newer_or_equal? =
+        is_nil(player.id) or is_nil(player.last_seen_at) or
+          DateTime.compare(now, player.last_seen_at) != :lt
+
+      latest = fn key, current ->
+        if newer_or_equal?, do: latest_attr(attrs, key, current), else: current
+      end
+
       changes = %{
-        external_player_id: attrs[:player_id] || attrs["player_id"] || player.external_player_id,
-        platform: attrs[:platform] || attrs["platform"] || player.platform,
-        app_version: attrs[:app_version] || attrs["app_version"] || player.app_version,
-        device_tier: attrs[:device_tier] || attrs["device_tier"] || player.device_tier,
-        locale: attrs[:locale] || attrs["locale"] || player.locale,
+        external_player_id: latest.(:player_id, player.external_player_id),
+        platform: latest.(:platform, player.platform),
+        app_version: latest.(:app_version, player.app_version),
+        content_version: latest.(:content_version, player.content_version),
+        device_tier: latest.(:device_tier, player.device_tier),
+        device_model: latest.(:device_model, player.device_model),
+        device_type: latest.(:device_type, player.device_type),
+        os_name: latest.(:os_name, player.os_name),
+        os_version: latest.(:os_version, player.os_version),
+        locale: latest.(:locale, player.locale),
         last_seen_at: max_dt(player.last_seen_at, now),
         first_seen_at: min_dt(player.first_seen_at, now)
       }
@@ -161,6 +174,15 @@ defmodule Chronogame.Players do
 
   defp truthy?(value) when value in [true, "true", "1", 1], do: true
   defp truthy?(_), do: false
+
+  defp latest_attr(attrs, key, current) do
+    value = attrs[key] || attrs[Atom.to_string(key)]
+
+    cond do
+      is_binary(value) and String.trim(value) != "" -> String.trim(value)
+      true -> current
+    end
+  end
 
   defp max_dt(nil, b), do: b
   defp max_dt(a, b), do: if(DateTime.compare(a, b) == :gt, do: a, else: b)

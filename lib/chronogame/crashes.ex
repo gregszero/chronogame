@@ -297,11 +297,16 @@ defmodule Chronogame.Crashes do
     player =
       if is_binary(install_id) and install_id != "" do
         {:ok, player} =
-          Players.upsert_from_event(game.id, %{
-            install_id: install_id,
-            platform: event["platform"],
-            app_version: event["release"]
-          })
+          Players.upsert_from_event(
+            game.id,
+            Map.merge(
+              %{
+                install_id: install_id,
+                platform: event["platform"]
+              },
+              device_attrs_from_sentry(event)
+            )
+          )
 
         player
       end
@@ -357,6 +362,39 @@ defmodule Chronogame.Crashes do
     Phoenix.PubSub.broadcast(@pubsub, "dashboard:all", {:metrics_tick, game.id})
     Phoenix.PubSub.broadcast(@pubsub, "dashboard:#{game.id}", {:metrics_tick, game.id})
   end
+
+  defp device_attrs_from_sentry(event) when is_map(event) do
+    device = nested_map(event, ["contexts", "device"])
+    os = nested_map(event, ["contexts", "os"])
+
+    %{
+      device_model: sentry_text(device["model"] || device["name"]),
+      device_type: sentry_text(device["family"] || device["type"] || device["arch"]),
+      os_name: sentry_text(os["name"]),
+      os_version: sentry_text(os["version"] || os["build"])
+    }
+  end
+
+  defp nested_map(map, [key]) when is_map(map) do
+    case map[key] do
+      nested when is_map(nested) -> stringify(nested)
+      _ -> %{}
+    end
+  end
+
+  defp nested_map(map, [key | rest]) when is_map(map) do
+    nested_map(map[key] || %{}, rest)
+  end
+
+  defp nested_map(_, _), do: %{}
+
+  defp sentry_text(value) when is_binary(value) do
+    value = String.trim(value)
+    if value == "", do: nil, else: value
+  end
+
+  defp sentry_text(value) when is_number(value), do: to_string(value)
+  defp sentry_text(_), do: nil
 
   defp stringify(map) do
     Map.new(map, fn

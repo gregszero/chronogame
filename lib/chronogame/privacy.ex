@@ -130,7 +130,12 @@ defmodule Chronogame.Privacy do
       external_player_id: nil,
       platform: nil,
       app_version: nil,
+      content_version: nil,
       device_tier: nil,
+      device_model: nil,
+      device_type: nil,
+      os_name: nil,
+      os_version: nil,
       locale: nil,
       analytics_opt_out: true,
       anonymized_at: DateTime.utc_now(:second)

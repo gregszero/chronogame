@@ -72,6 +72,10 @@ defmodule Mix.Tasks.Chronogame.Simulate do
           content_version: "live",
           platform: Enum.random(game.platforms),
           device_tier: "high",
+          device_model: "Pixel 8",
+          device_type: "phone",
+          os_name: "Android",
+          os_version: "14",
           locale: "en-US",
           entitlements: %{},
           payload: %{source: "simulator"}
