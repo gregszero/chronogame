@@ -38,7 +38,7 @@ mix phx.server
 
 `mix setup` creates the database, runs migrations, and seeds a local admin plus demo games and events.
 
-Open [http://localhost:4000](http://localhost:4000) and sign in with the seeded local admin from `priv/repo/seeds.exs`. Change that password before sharing the machine.
+Open [http://localhost:4000](http://localhost:4000) and sign in with the seeded local admin from `priv/repo/seeds.exs`. Change that password before sharing the machine. The seed also loads demo map images and heatmap replay data.
 
 To generate live demo traffic:
 
@@ -239,6 +239,8 @@ flowchart LR
   MCP["/mcp read-only"] --> Timescale
   MCP --> Postgres
 ```
+
+Per-map heatmaps live at `/dashboard/games/:slug/maps/:map_id`. Replay taps, hint-used targets, found points, and stuck points are extracted at ingest, aggregated server-side into a grid, and drawn on a canvas over the map image, or a plain grid when no image is uploaded. Filters cover date range, `map_version`, and platform. Opted-out and deleted players are excluded.
 
 Install / first-seen is stored per player per game. The install timestamp is the earliest `first_open` or `session_start` when either event exists; otherwise it is the first stored event. `player_daily_activity` keeps cohort retention queries off the raw hypertable. The Retention page shows a per-game cohort triangle, D1/D3/D7/D14/D30 rates, rolling retention, and a curve, with platform, app version, and country filters.
 

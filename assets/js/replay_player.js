@@ -91,7 +91,7 @@ export const ReplayPlayer = {
     const sy = h / Math.max(b.max_y - b.min_y, 0.001)
     const scale = Math.min(sx, sy)
     this.ctx.translate(w / 2, h / 2)
-    this.ctx.scale(scale, -scale)
+    this.ctx.scale(scale, scale)
     this.ctx.translate(-(b.min_x + b.max_x) / 2, -(b.min_y + b.max_y) / 2)
   },
 
@@ -101,10 +101,10 @@ export const ReplayPlayer = {
     const cy = cam.y || 0
     const yaw = ((cam.yaw || 0) * Math.PI) / 180
     this.ctx.translate(w / 2, h / 2)
-    this.ctx.rotate(-yaw)
+    this.ctx.rotate(yaw)
     const span = polygonSpan(fp) || 10
     const scale = Math.min(w, h) / span
-    this.ctx.scale(scale, -scale)
+    this.ctx.scale(scale, scale)
     this.ctx.translate(-cx, -cy)
   },
 
@@ -112,8 +112,7 @@ export const ReplayPlayer = {
     const b = this.bounds
     if (this.image) {
       this.ctx.save()
-      this.ctx.translate(b.min_x, b.max_y)
-      this.ctx.scale(1, -1)
+      this.ctx.translate(b.min_x, b.min_y)
       this.ctx.drawImage(this.image, 0, 0, b.max_x - b.min_x, b.max_y - b.min_y)
       this.ctx.restore()
     } else {

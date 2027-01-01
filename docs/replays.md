@@ -78,10 +78,10 @@ Multipart:
 - `image`: WebP preferred; PNG and JPEG are accepted. Max 8 MB. Longest side at most 2048 px.
 - `meta`: JSON `{version, bounds: {min_x, min_y, max_x, max_y}, name?}`. `version` is the same `content_version` string used as replay `map_version`.
 
-The image is an orthographic top-down render fitted exactly to `bounds`, north up. Ground coordinates map onto the image linearly:
+The image is an orthographic top-down render fitted exactly to `bounds`, north up. Image top = `min_y` (north), left = `min_x`. Ground coordinates map onto the image linearly:
 
 - image x = `(x - min_x) / (max_x - min_x) * width`
-- image y = `(max_y - y) / (max_y - min_y) * height`
+- image y = `(y - min_y) / (max_y - min_y) * height`
 
 Maps are stored versioned. Dashboard image reads require an admin session.
 

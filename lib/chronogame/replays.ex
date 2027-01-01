@@ -149,6 +149,7 @@ defmodule Chronogame.Replays do
                  bounds: attrs.bounds
                })
                |> Repo.insert() do
+          Chronogame.Heatmaps.ingest_replay_chunk(game, player, attrs, attrs.frames)
           {:ok, %{status: "accepted", session_id: attrs.session_id, seq: attrs.seq}}
         else
           {:error, %Ecto.Changeset{}} ->

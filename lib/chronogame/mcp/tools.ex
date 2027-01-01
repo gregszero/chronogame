@@ -11,6 +11,7 @@ defmodule Chronogame.MCP.Tools do
   alias Chronogame.Crashes
   alias Chronogame.Feedback
   alias Chronogame.Games
+  alias Chronogame.Heatmaps
   alias Chronogame.Players.Insights
   alias Chronogame.Repo
   alias Chronogame.Replays
@@ -23,7 +24,7 @@ defmodule Chronogame.MCP.Tools do
 
   @tool_names ~w(
     list_games get_overview query_events event_breakdown list_sessions get_session
-    get_replay_summary list_issues get_issue list_feedback funnel retention players
+    get_replay_summary get_heatmap_summary list_issues get_issue list_feedback funnel retention players
   )
 
   def names, do: @tool_names
@@ -183,6 +184,30 @@ defmodule Chronogame.MCP.Tools do
         end
 
       {:ok, result}
+    end
+  end
+
+  defp dispatch(token, "get_heatmap_summary", args) do
+    with {:ok, game} <- fetch_game(token, args) do
+      map_id = args["map_id"] || args["map"] || ""
+
+      if map_id == "" do
+        {:error, "map_id is required"}
+      else
+        summary =
+          Heatmaps.aggregate(game.id, map_id,
+            from: DateTime.add(DateTime.utc_now(), -clamp_days(args["days"], 7), :day),
+            to: DateTime.utc_now()
+          )
+
+        {:ok,
+         %{
+           map_id: map_id,
+           totals: summary.totals,
+           cell_count: length(summary.cells),
+           max_weight: summary.max_weight
+         }}
+      end
     end
   end
 
@@ -463,6 +488,7 @@ defmodule Chronogame.MCP.Tools do
   defp description("list_sessions"), do: "List recent sessions"
   defp description("get_session"), do: "Session summary and timeline"
   defp description("get_replay_summary"), do: "Replay taps, hints, and finds per case"
+  defp description("get_heatmap_summary"), do: "Heatmap totals for one map"
   defp description("list_issues"), do: "List crash issues"
   defp description("get_issue"), do: "Crash issue detail"
   defp description("list_feedback"), do: "List feedback with map and rating filters"
