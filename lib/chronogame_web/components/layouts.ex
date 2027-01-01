@@ -52,6 +52,11 @@ defmodule ChronogameWeb.Layouts do
             <.nav_link href={scope_path(@current_game, "/events")} label="Live events" />
             <.nav_link
               :if={@current_game}
+              href={~p"/dashboard/games/#{@current_game.slug}/explorer"}
+              label="Event explorer"
+            />
+            <.nav_link
+              :if={@current_game}
               href={~p"/dashboard/games/#{@current_game.slug}/players"}
               label="Players"
             />

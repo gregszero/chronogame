@@ -8,6 +8,7 @@ defmodule Chronogame.Analytics do
   import Ecto.Query, warn: false
   alias Chronogame.Repo
   alias Chronogame.Analytics.Event
+  alias Chronogame.Analytics.Payload
   alias Chronogame.Games
   alias Chronogame.Players
 
@@ -173,6 +174,8 @@ defmodule Chronogame.Analytics do
     game_id = Keyword.get(opts, :game_id)
     name = Keyword.get(opts, :name)
     player = Keyword.get(opts, :player)
+    payload_key = Keyword.get(opts, :payload_key)
+    payload_value = Keyword.get(opts, :payload_value)
     since = Keyword.get(opts, :since, DateTime.add(DateTime.utc_now(), -6, :hour))
 
     query =
@@ -195,7 +198,88 @@ defmodule Chronogame.Analytics do
         query
       end
 
+    query =
+      if Payload.valid_key?(payload_key) and payload_value not in [nil, ""] do
+        from e in query,
+          where: fragment("? ->> ? = ?", e.payload, ^payload_key, ^payload_value)
+      else
+        query
+      end
+
     Repo.all(query)
+  end
+
+  def payload_breakdown(game_id, opts \\ []) do
+    name = Keyword.get(opts, :name)
+    property = Keyword.get(opts, :property)
+    map = Keyword.get(opts, :map)
+    hours = Keyword.get(opts, :hours, 24)
+    limit = Keyword.get(opts, :limit, 40)
+    since = DateTime.add(DateTime.utc_now(), -hours, :hour)
+
+    if is_binary(name) and name != "" and Payload.valid_key?(property) do
+      {map_sql, params} =
+        if is_binary(map) and map != "" do
+          {"AND payload ->> 'map' = $6", [dump_uuid(game_id), name, property, since, limit, map]}
+        else
+          {"", [dump_uuid(game_id), name, property, since, limit]}
+        end
+
+      sql = """
+      SELECT COALESCE(payload ->> $3, '(missing)') AS value, COUNT(*)::bigint AS count
+      FROM events
+      WHERE game_id = $1::uuid
+        AND name = $2
+        AND time >= $4
+        #{map_sql}
+      GROUP BY 1
+      ORDER BY count DESC, value ASC
+      LIMIT $5
+      """
+
+      %{rows: rows} = Repo.query!(sql, params)
+      Enum.map(rows, fn [value, count] -> %{value: value, count: count} end)
+    else
+      []
+    end
+  end
+
+  def list_event_names(game_id, opts \\ []) do
+    hours = Keyword.get(opts, :hours, 24 * 7)
+    since = DateTime.add(DateTime.utc_now(), -hours, :hour)
+
+    Repo.all(
+      from e in Event,
+        where: e.game_id == ^game_id and e.time >= ^since,
+        group_by: e.name,
+        order_by: [asc: e.name],
+        select: e.name
+    )
+  end
+
+  def list_payload_keys(game_id, opts \\ []) do
+    name = Keyword.get(opts, :name)
+    hours = Keyword.get(opts, :hours, 24 * 7)
+    since = DateTime.add(DateTime.utc_now(), -hours, :hour)
+
+    {name_sql, params} =
+      if is_binary(name) and name != "" do
+        {"AND name = $3", [dump_uuid(game_id), since, name]}
+      else
+        {"", [dump_uuid(game_id), since]}
+      end
+
+    sql = """
+    SELECT DISTINCT key
+    FROM events, LATERAL jsonb_object_keys(payload) AS key
+    WHERE game_id = $1::uuid
+      AND time >= $2
+      #{name_sql}
+    ORDER BY key
+    """
+
+    %{rows: rows} = Repo.query!(sql, params)
+    Enum.map(rows, fn [key] -> key end)
   end
 
   def player_timeline(game_id, player_id, opts \\ []) do

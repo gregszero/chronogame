@@ -66,10 +66,11 @@ defmodule Seeds do
         {install, _first} = Enum.random(players)
         session = "#{install}-s#{Enum.random(1..4)}"
         ts = DateTime.add(now, -day * 86_400 - Enum.random(0..80_000), :second)
+        name = Enum.random(event_names)
 
         %{
           "event_id" => Ecto.UUID.generate(),
-          "name" => Enum.random(event_names),
+          "name" => name,
           "schema_version" => 1,
           "install_id" => install,
           "player_id" => install,
@@ -81,7 +82,7 @@ defmodule Seeds do
           "device_tier" => Enum.random(["low", "mid", "high"]),
           "locale" => Enum.random(["en-US", "pt-BR", "ja-JP", "de-DE"]),
           "entitlements" => %{"full_game" => Enum.random([true, false])},
-          "payload" => %{"map" => Enum.random(flavor.maps), "source" => "seed"}
+          "payload" => seed_payload(name, flavor)
         }
       end
 
@@ -116,6 +117,61 @@ defmodule Seeds do
           "context" => %{"map" => Enum.random(flavor.maps), "camera" => "iso"}
         })
     end
+  end
+
+  defp seed_payload("hint_used", flavor) do
+    %{
+      "attempt_id" => Ecto.UUID.generate(),
+      "map" => Enum.random(flavor.maps),
+      "target" => Enum.random(flavor[:targets] || ["lantern", "grandma", "ledger"]),
+      "source" => Enum.random(["wallet", "ad", "unlimited"]),
+      "balance" => Enum.random(0..4)
+    }
+  end
+
+  defp seed_payload("hint_denied", flavor) do
+    %{
+      "attempt_id" => Ecto.UUID.generate(),
+      "map" => Enum.random(flavor.maps),
+      "source" => "wallet",
+      "reason" => "insufficient_balance",
+      "balance" => 0
+    }
+  end
+
+  defp seed_payload("hint_empty", flavor) do
+    %{
+      "attempt_id" => Ecto.UUID.generate(),
+      "map" => Enum.random(flavor.maps),
+      "source" => Enum.random(["wallet", "ad", "unlimited"]),
+      "reason" => "no_remaining_targets",
+      "balance" => Enum.random(0..3)
+    }
+  end
+
+  defp seed_payload("object_found", flavor) do
+    target = Enum.random(flavor[:targets] || ["lantern", "grandma", "ledger"])
+
+    %{
+      "attempt_id" => Ecto.UUID.generate(),
+      "map" => Enum.random(flavor.maps),
+      "finds" => [
+        %{"id" => target, "hint_used" => Enum.random([true, false])}
+      ]
+    }
+  end
+
+  defp seed_payload("case_started", flavor) do
+    %{
+      "attempt_id" => Ecto.UUID.generate(),
+      "map" => Enum.random(flavor.maps),
+      "found" => 0,
+      "total" => 8
+    }
+  end
+
+  defp seed_payload(_name, flavor) do
+    %{"map" => Enum.random(flavor.maps), "source" => "seed"}
   end
 
   defp crash_payload(game, install, flavor) do
@@ -178,9 +234,21 @@ event_count =
 
 if event_count == 0 do
   Seeds.seed_game(loupe, %{
-    events: ["session_start", "map_open", "clue_found", "hint_used", "case_complete", "shop_view"],
+    events: [
+      "session_start",
+      "map_open",
+      "clue_found",
+      "hint_used",
+      "hint_denied",
+      "hint_empty",
+      "object_found",
+      "case_started",
+      "case_complete",
+      "shop_view"
+    ],
     versions: ["0.4.1", "0.4.2", "0.5.0"],
     maps: ["harbor", "manor", "observatory"],
+    targets: ["lantern", "grandma", "ledger", "compass"],
     crashes: ["NullReferenceException", "MapLoadError"],
     feedback: [
       "Loved the harbor case, the lantern clue was great.",
