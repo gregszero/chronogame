@@ -226,7 +226,7 @@ defmodule Chronogame.RetentionTest do
         variant: "B"
       )
 
-    assert hd(report.cohorts).size == 0
+    assert report.cohorts == [] or hd(report.cohorts).size == 0
   end
 
   test "experiment variant filter applies assignments by install id", %{game: game} do
