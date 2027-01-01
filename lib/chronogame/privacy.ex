@@ -33,6 +33,7 @@ defmodule Chronogame.Privacy do
       delete_feedback(game_id, player_id)
       Chronogame.Replays.delete_player_replays(game_id, player_id, player.install_id)
       Chronogame.Heatmaps.delete_player_points(game_id, player_id, player.install_id)
+      Chronogame.Experiments.delete_player_data(game_id, player.install_id)
       delete_sessions(player_id)
       Chronogame.Analytics.FirstSeen.delete_player(game_id, player_id)
       anonymize_player(player)

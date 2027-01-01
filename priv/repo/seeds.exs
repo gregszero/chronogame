@@ -7,6 +7,7 @@ alias Chronogame.{
   Accounts,
   Analytics,
   Crashes,
+  Experiments,
   Feedback,
   Games,
   Heatmaps,
@@ -578,6 +579,41 @@ end
 
 {loupe, _} = Seeds.ensure_game("Loupe", "loupe", ["android", "ios", "windows"])
 {supercreep, _} = Seeds.ensure_game("supercreep", "supercreep", ["web", "windows"])
+
+if is_nil(Experiments.get_experiment_by_key(loupe.id, "hint_difficulty")) do
+  params = Experiments.loupe_hint_params()
+
+  {:ok, experiment} =
+    Experiments.create_experiment(
+      loupe,
+      %{
+        "name" => "Hint difficulty",
+        "key" => "hint_difficulty",
+        "description" =>
+          "Loupe hint cooldown, starting balance, rank-up grants, and escalating steps.",
+        "primary_metrics" => Chronogame.Experiments.Metrics.default_keys()
+      },
+      [
+        %{
+          "key" => "control",
+          "name" => "Control",
+          "weight" => 1,
+          "params" => params["control"],
+          "is_control" => true
+        },
+        %{
+          "key" => "generous",
+          "name" => "Generous hints",
+          "weight" => 1,
+          "params" => params["generous"],
+          "is_control" => false
+        }
+      ]
+    )
+
+  {:ok, _} = Experiments.set_status(experiment, "running")
+  IO.puts("Seeded Loupe hint_difficulty experiment")
+end
 
 event_count =
   case Repo.query("SELECT COUNT(*) FROM events") do

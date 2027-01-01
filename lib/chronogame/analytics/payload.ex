@@ -77,6 +77,11 @@ defmodule Chronogame.Analytics.Payload do
   defp priority_for("hint_denied"), do: ~w(map source reason balance attempt_id)
   defp priority_for("hint_empty"), do: ~w(map source reason balance attempt_id)
   defp priority_for("object_found"), do: ~w(map attempt_id)
+  defp priority_for("experiment_exposure"), do: ~w(experiment_key variant_key assignment_version)
+
+  defp priority_for("experiment_error"),
+    do: ~w(experiment_key variant_key assignment_version reason)
+
   defp priority_for(_), do: @priority
 
   defp extra_parts("object_found", payload, priority) do

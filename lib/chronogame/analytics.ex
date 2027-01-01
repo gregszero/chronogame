@@ -151,6 +151,9 @@ defmodule Chronogame.Analytics do
            }}
         end
 
+      Chronogame.Experiments.builtin_event?(envelope.name) ->
+        {:ok, Map.put(envelope, :schema_flag, schema_flag_for_builtin(game, envelope))}
+
       registry_active? and game.strict_event_schema ->
         {:error, %{event_id: envelope.event_id, reason: "unknown event"}}
 
@@ -159,6 +162,23 @@ defmodule Chronogame.Analytics do
 
       true ->
         {:ok, Map.put(envelope, :schema_flag, nil)}
+    end
+  end
+
+  defp maybe_record_exposure(game, envelope) do
+    if envelope.name == Chronogame.Experiments.builtin_event_name() do
+      Chronogame.Experiments.record_exposure_from_event(game, envelope)
+    end
+
+    :ok
+  end
+
+  defp schema_flag_for_builtin(game, envelope) do
+    if Games.event_schema_count(game.id) > 0 and
+         is_nil(Games.get_event_schema(game.id, envelope.name)) do
+      "unknown"
+    else
+      "ok"
     end
   end
 
@@ -525,6 +545,7 @@ defmodule Chronogame.Analytics do
       broadcast_event(game, event)
       Chronogame.LiveActivity.track(game.id, envelope.session_id, player_id)
       Chronogame.Heatmaps.ingest_event(game, player, event)
+      maybe_record_exposure(game, envelope)
 
       {:ok, :accepted, envelope.event_id}
     end

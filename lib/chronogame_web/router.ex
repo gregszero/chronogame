@@ -60,6 +60,7 @@ defmodule ChronogameWeb.Router do
     options "/feedback/uploads", OptionsController, :ok
     options "/privacy/opt-out", OptionsController, :ok
     options "/privacy/delete", OptionsController, :ok
+    options "/experiments", OptionsController, :ok
     options "/replays/chunks", OptionsController, :ok
     options "/maps/:map_id", OptionsController, :ok
     options "/uploads/:token", OptionsController, :ok
@@ -69,6 +70,7 @@ defmodule ChronogameWeb.Router do
     pipe_through :api_game
 
     get "/config", ConfigController, :show
+    get "/experiments", ExperimentController, :index
     post "/events", EventController, :create
     post "/feedback", FeedbackController, :create
     post "/feedback/uploads", FeedbackController, :upload
@@ -127,6 +129,8 @@ defmodule ChronogameWeb.Router do
       live "/dashboard/games/:game_slug/feedback", DashboardLive.Feedback, :index
       live "/dashboard/games/:game_slug/maps", DashboardLive.Maps, :index
       live "/dashboard/games/:game_slug/maps/:map_id", DashboardLive.MapShow, :show
+      live "/dashboard/games/:game_slug/experiments", DashboardLive.Experiments, :index
+      live "/dashboard/games/:game_slug/experiments/:id", DashboardLive.Experiment, :show
       live "/dashboard/games/:game_slug/settings", DashboardLive.GameSettings, :show
 
       live "/admins/settings", AdminLive.Settings, :edit
