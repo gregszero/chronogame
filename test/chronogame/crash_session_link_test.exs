@@ -12,6 +12,33 @@ defmodule Chronogame.CrashSessionLinkTest do
     %{game: game}
   end
 
+  test "treats Sentry SDK messages as noise rather than crash markers" do
+    sdk = %{
+      level: "warning",
+      message: "Sentry: File Logging",
+      payload: %{"level" => "warning", "message" => "Sentry: File Logging"}
+    }
+
+    crash = %{
+      level: "error",
+      message: "Error: replay boom",
+      payload: %{
+        "exception" => %{
+          "values" => [
+            %{
+              "type" => "Error",
+              "value" => "replay boom",
+              "stacktrace" => %{"frames" => [%{"filename" => "game.gd"}]}
+            }
+          ]
+        }
+      }
+    }
+
+    assert SessionLink.sdk_noise?(sdk)
+    refute SessionLink.sdk_noise?(crash)
+  end
+
   test "extracts the Loupe session and attempt tags", %{game: _game} do
     extracted =
       SessionLink.extract(%{

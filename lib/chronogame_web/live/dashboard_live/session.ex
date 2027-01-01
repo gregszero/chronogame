@@ -4,8 +4,10 @@ defmodule ChronogameWeb.DashboardLive.Session do
 
   alias Chronogame.Analytics.Payload
   alias Chronogame.Crashes.SessionLink
+  alias Chronogame.Heatmaps
   alias Chronogame.Maps
   alias Chronogame.Replays
+  alias Chronogame.Replays.Feed
   alias Chronogame.Replays.Retention
   alias Chronogame.Sessions
 
@@ -33,6 +35,24 @@ defmodule ChronogameWeb.DashboardLive.Session do
             origin
           )
 
+        sdk_warnings =
+          SessionLink.sdk_warnings(
+            socket.assigns.current_game.id,
+            session_id,
+            detail.summary.crashes,
+            origin
+          )
+
+        objects = Heatmaps.list_object_positions(socket.assigns.current_game.id, replay.map)
+
+        feed =
+          Feed.entries(replay.frames,
+            objects: objects,
+            events: detail.events,
+            crashes: crash_markers,
+            sdk_warnings: sdk_warnings
+          )
+
         {:ok,
          socket
          |> assign(:detail, detail)
@@ -41,11 +61,14 @@ defmodule ChronogameWeb.DashboardLive.Session do
          |> assign(:speed, 1)
          |> assign(:cursor, 0)
          |> assign(:play_ref, nil)
-         |> assign(:follow_camera, false)
+         |> assign(:view_mode, "player")
          |> assign(:replay, replay)
          |> assign(:replay_map, map)
          |> assign(:has_replay?, replay.has_replay?)
          |> assign(:crash_markers, crash_markers)
+         |> assign(:sdk_warnings, sdk_warnings)
+         |> assign(:replay_objects, objects)
+         |> assign(:replay_feed, feed)
          |> assign(:seek_ms, 0)
          |> assign(:highlight_crash, nil)
          |> assign(:attempt_filter, nil)
@@ -132,16 +155,33 @@ defmodule ChronogameWeb.DashboardLive.Session do
       socket.assigns.replay_map ||
         Maps.map_for_replay(socket.assigns.current_game.id, replay.map, replay.map_version)
 
+    objects =
+      case socket.assigns.replay_objects do
+        [] -> Heatmaps.list_object_positions(socket.assigns.current_game.id, replay.map)
+        existing -> existing
+      end
+
+    feed =
+      Feed.entries(replay.frames,
+        objects: objects,
+        events: socket.assigns.detail.events
+      )
+
     {:noreply,
      socket
      |> assign(:replay_map, map)
+     |> assign(:replay_objects, objects)
      |> push_event("replay:frames", %{
        frames: replay.frames,
+       feed: feed,
+       objects: objects,
        bounds: replay.bounds,
        viewport: replay.viewport,
        next_seq: replay.next_seq,
        done: replay.done?,
-       map_url: map && Maps.image_url(map)
+       map_url: map && Maps.image_url(map),
+       map_name: map && (map.name || map.map_id),
+       attempt_id: replay.chunks |> List.first() |> then(&(&1 && &1.attempt_id))
      })}
   end
 
@@ -152,22 +192,25 @@ defmodule ChronogameWeb.DashboardLive.Session do
     index =
       events
       |> Enum.with_index()
-      |> Enum.find_value(0, fn {event, idx} -> if event.offset_ms >= t, do: idx end)
+      |> Enum.reduce(0, fn {event, idx}, acc ->
+        if (event.offset_ms || 0) <= t, do: idx, else: acc
+      end)
 
     {:noreply,
      socket
      |> stop_playback()
      |> assign(:cursor, index)
-     |> push_replay_time()}
+     |> assign(:seek_ms, t)
+     |> push_event("replay:seek", %{t: t, markers: socket.assigns.crash_markers})}
   end
 
   def handle_event("toggle_follow", _params, socket) do
-    follow = not socket.assigns.follow_camera
+    mode = if socket.assigns.view_mode == "player", do: "overview", else: "player"
 
     {:noreply,
      socket
-     |> assign(:follow_camera, follow)
-     |> push_event("replay:mode", %{follow: follow})}
+     |> assign(:view_mode, mode)
+     |> push_event("replay:mode", %{mode: mode})}
   end
 
   @impl true
@@ -201,7 +244,193 @@ defmodule ChronogameWeb.DashboardLive.Session do
       game_scope={@game_scope}
       page_title={"Session #{@detail.session.session_id}"}
     >
-      <section class="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <section
+        :if={!@has_replay?}
+        id="replay-missing"
+        class="mt-4 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100"
+      >
+        No replay is stored for this session. The event timeline below is shown instead.
+      </section>
+
+      <section
+        :if={@has_replay?}
+        id="replay-player"
+        phx-hook="ReplayPlayer"
+        phx-update="ignore"
+        data-bounds={Jason.encode!(@replay.bounds || %{})}
+        data-viewport={Jason.encode!(@replay.viewport || %{})}
+        data-map-url={@replay_map && Maps.image_url(@replay_map)}
+        data-map-name={(@replay_map && (@replay_map.name || @replay_map.map_id)) || @replay.map}
+        data-map-id={@replay.map}
+        data-attempt-id={@replay.chunks |> List.first() |> then(&(&1 && &1.attempt_id))}
+        data-seek-ms={@seek_ms || 0}
+        data-crash-markers={Jason.encode!(@crash_markers)}
+        data-sdk-warnings={Jason.encode!(@sdk_warnings)}
+        data-feed={Jason.encode!(@replay_feed)}
+        data-objects={Jason.encode!(@replay_objects)}
+        data-events={Jason.encode!(feed_events(@detail.events))}
+        class="mt-4 -mx-4 rounded-2xl border border-white/10 bg-white/5 p-3 lg:-mx-6"
+      >
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-cyan-300">Replay</p>
+            <h3 id="replay-header-map" data-replay-map class="text-xl font-semibold text-white">
+              {(@replay_map && (@replay_map.name || @replay_map.map_id)) || @replay.map ||
+                "Unknown map"}
+            </h3>
+            <p class="mt-1 text-sm text-slate-400">
+              Attempt
+              <span data-replay-attempt>{@replay.chunks
+              |> List.first()
+              |> then(&(&1 && &1.attempt_id)) || "—"}</span>
+              · Found <span data-replay-found>0</span>/<span data-replay-total>0</span>
+              · Hints <span data-replay-hints>0</span>
+            </p>
+          </div>
+          <p class="text-xs text-slate-500">
+            {if @replay_map,
+              do: "#{@replay_map.map_id} #{@replay_map.version}",
+              else: "No map image; drawing a grid"}
+          </p>
+        </div>
+
+        <div class="mt-4 grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_11.5rem]">
+          <div class="min-w-0">
+            <canvas
+              id="replay-canvas"
+              width="1280"
+              height="800"
+              class="h-[72vh] min-h-[32rem] w-full max-w-full rounded-xl bg-[#0b1224]"
+            ></canvas>
+          </div>
+          <aside class="flex h-[72vh] min-h-[32rem] min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/20">
+            <div class="border-b border-white/10 px-3 py-2 text-sm font-semibold">What happened</div>
+            <ol
+              id="replay-feed"
+              data-replay-feed
+              class="flex-1 space-y-1 overflow-auto p-2 text-sm"
+            >
+            </ol>
+          </aside>
+        </div>
+      </section>
+
+      <section class="mt-4 -mx-4 rounded-2xl border border-white/10 bg-white/5 p-3 lg:-mx-6">
+        <div class="relative mb-3 h-3 overflow-hidden rounded-full bg-black/30">
+          <div class="flex h-3 overflow-hidden rounded-full">
+            <div
+              :for={segment <- @state_segments}
+              class={segment_class(segment.screen)}
+              style={"width: #{segment.width}%"}
+              title={segment.screen}
+            >
+            </div>
+          </div>
+          <div
+            :for={marker <- @crash_markers}
+            id={"crash-marker-#{marker.event_id}"}
+            class={[
+              "absolute top-0 h-3 w-1.5 -translate-x-1/2 rounded-sm bg-rose-400",
+              @highlight_crash == marker.event_id && "ring-2 ring-white"
+            ]}
+            style={"left: #{marker_left(marker, @crash_markers, @replay.frames)}%"}
+            title={"Crash #{marker.title}"}
+          >
+          </div>
+        </div>
+        <div id="replay-timeline" class="relative mb-3 h-8">
+          <div class="absolute inset-x-0 top-3 h-2 rounded-full bg-black/40"></div>
+          <button
+            :for={tick <- timeline_ticks(@replay_feed, @crash_markers, @replay.frames)}
+            type="button"
+            id={"replay-tick-#{tick.id}"}
+            data-replay-tick={tick.t}
+            data-replay-tick-label={tick.label}
+            title={tick.label}
+            class={[
+              "absolute top-1 h-6 w-1.5 -translate-x-1/2 rounded-sm",
+              tick_class(tick.kind)
+            ]}
+            style={"left: #{tick.left}%"}
+          ></button>
+        </div>
+        <div
+          id="replay-tick-tooltip"
+          class="pointer-events-none fixed z-20 hidden rounded-lg bg-slate-950/95 px-2 py-1 text-xs text-slate-100 shadow-lg"
+        >
+        </div>
+        <ul :if={@crash_markers != []} id="session-crash-markers" class="mb-3 space-y-1 text-xs">
+          <li :for={marker <- @crash_markers} class="text-rose-300">
+            Crash at +{format_offset_ms(marker.t_ms)} · {marker.title}
+          </li>
+        </ul>
+        <ul :if={@sdk_warnings != []} id="session-sdk-warnings" class="mb-3 space-y-1 text-xs">
+          <li :for={warning <- @sdk_warnings} class="text-slate-500">
+            SDK warning at +{format_offset_ms(warning.t_ms)} · {warning.title}
+          </li>
+        </ul>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            id="replay-follow"
+            phx-click="toggle_follow"
+            class="rounded-xl bg-white/10 px-3 py-2 text-sm"
+          >
+            {if @view_mode == "overview", do: "Player view", else: "Overview"}
+          </button>
+          <button data-replay-jump="tap" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next tap</button>
+          <button data-replay-jump="hint" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next hint</button>
+          <button data-replay-jump="find" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next find</button>
+          <button
+            id="replay-skip-idle"
+            type="button"
+            data-replay-skip-idle
+            class="rounded-xl bg-white/10 px-3 py-2 text-sm"
+          >
+            Skip idle
+          </button>
+          <button
+            :if={!@playing}
+            id="session-play"
+            phx-click="play"
+            class="rounded-xl bg-cyan-400 px-3 py-2 text-sm font-semibold text-slate-950"
+          >
+            Play
+          </button>
+          <button
+            :if={@playing}
+            id="session-pause"
+            phx-click="pause"
+            class="rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold"
+          >
+            Pause
+          </button>
+          <form id="session-speed" phx-change="speed">
+            <select
+              name="speed"
+              class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
+            >
+              <option value="0.5" selected={@speed == 0.5}>0.5x</option>
+              <option value="1" selected={@speed == 1}>1x</option>
+              <option value="2" selected={@speed == 2}>2x</option>
+              <option value="4" selected={@speed == 4}>4x</option>
+              <option value="8" selected={@speed == 8}>8x</option>
+            </select>
+          </form>
+          <form id="session-scrub" phx-change="scrub" class="flex min-w-64 flex-1 items-center gap-2">
+            <input
+              type="range"
+              name="cursor"
+              min="0"
+              max={max(length(@detail.events) - 1, 0)}
+              value={@cursor}
+              class="w-full"
+            />
+            <span class="text-xs text-slate-400">{@cursor + 1}/{length(@detail.events)}</span>
+          </form>
+        </div>
+      </section>
+
+      <section class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-sm font-semibold">Session {@detail.session.session_id}</h2>
@@ -261,7 +490,7 @@ defmodule ChronogameWeb.DashboardLive.Session do
           <div>
             <h3 class="text-xs uppercase tracking-[0.2em] text-slate-500">Crashes</h3>
             <ul class="mt-2 space-y-1 text-sm">
-              <li :for={crash <- @detail.summary.crashes}>
+              <li :for={crash <- real_crashes(@detail.summary.crashes)}>
                 <.link
                   :if={crash.issue_id}
                   navigate={~p"/dashboard/games/#{@current_game.slug}/issues/#{crash.issue_id}"}
@@ -269,6 +498,9 @@ defmodule ChronogameWeb.DashboardLive.Session do
                 >
                   {crash_title(crash)}
                 </.link>
+              </li>
+              <li :for={warning <- sdk_crash_warnings(@detail.summary.crashes)} class="text-slate-500">
+                SDK warning · {crash_title(warning)}
               </li>
               <li :if={@detail.summary.crashes == []} class="text-slate-500">None</li>
             </ul>
@@ -287,121 +519,6 @@ defmodule ChronogameWeb.DashboardLive.Session do
               <li :if={@detail.summary.feedback == []} class="text-slate-500">None</li>
             </ul>
           </div>
-        </div>
-      </section>
-
-      <section
-        :if={!@has_replay?}
-        id="replay-missing"
-        class="mt-4 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100"
-      >
-        No replay is stored for this session. The event timeline below is shown instead.
-      </section>
-
-      <section
-        :if={@has_replay?}
-        id="replay-player"
-        phx-hook="ReplayPlayer"
-        phx-update="ignore"
-        data-bounds={Jason.encode!(@replay.bounds || %{})}
-        data-viewport={Jason.encode!(@replay.viewport || %{})}
-        data-map-url={@replay_map && Maps.image_url(@replay_map)}
-        data-seek-ms={@seek_ms || 0}
-        data-crash-markers={Jason.encode!(@crash_markers)}
-        class="mt-4 grid gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 lg:grid-cols-[2fr_1fr]"
-      >
-        <canvas id="replay-canvas" width="960" height="540" class="w-full rounded-xl bg-[#0b1224]"></canvas>
-        <div>
-          <h3 class="text-sm font-semibold">Replay</h3>
-          <p class="mt-1 text-xs text-slate-500">
-            {if @replay_map,
-              do: "#{@replay_map.map_id} #{@replay_map.version}",
-              else: "No map image; drawing a grid"}
-          </p>
-          <pre
-            data-replay-log
-            class="mt-3 h-64 overflow-auto rounded-lg bg-black/30 p-2 text-xs text-slate-300"
-          ></pre>
-        </div>
-      </section>
-
-      <section class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
-        <div class="relative mb-3 h-3 overflow-hidden rounded-full bg-black/30">
-          <div class="flex h-3 overflow-hidden rounded-full">
-            <div
-              :for={segment <- @state_segments}
-              class={segment_class(segment.screen)}
-              style={"width: #{segment.width}%"}
-              title={segment.screen}
-            >
-            </div>
-          </div>
-          <div
-            :for={marker <- @crash_markers}
-            id={"crash-marker-#{marker.event_id}"}
-            class={[
-              "absolute top-0 h-3 w-1.5 -translate-x-1/2 rounded-sm bg-rose-400",
-              @highlight_crash == marker.event_id && "ring-2 ring-white"
-            ]}
-            style={"left: #{marker_left(marker, @crash_markers, @replay.frames)}%"}
-            title={"Crash #{marker.title}"}
-          >
-          </div>
-        </div>
-        <ul :if={@crash_markers != []} id="session-crash-markers" class="mb-3 space-y-1 text-xs">
-          <li :for={marker <- @crash_markers} class="text-rose-300">
-            Crash at +{format_offset_ms(marker.t_ms)} · {marker.title}
-          </li>
-        </ul>
-        <div class="flex flex-wrap items-center gap-3">
-          <button
-            id="replay-follow"
-            phx-click="toggle_follow"
-            class="rounded-xl bg-white/10 px-3 py-2 text-sm"
-          >
-            {if @follow_camera, do: "Overview", else: "Follow camera"}
-          </button>
-          <button data-replay-jump="tap" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next tap</button>
-          <button data-replay-jump="hint" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next hint</button>
-          <button data-replay-jump="find" class="rounded-xl bg-white/10 px-3 py-2 text-sm">Next find</button>
-          <button
-            :if={!@playing}
-            id="session-play"
-            phx-click="play"
-            class="rounded-xl bg-cyan-400 px-3 py-2 text-sm font-semibold text-slate-950"
-          >
-            Play
-          </button>
-          <button
-            :if={@playing}
-            id="session-pause"
-            phx-click="pause"
-            class="rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold"
-          >
-            Pause
-          </button>
-          <form id="session-speed" phx-change="speed">
-            <select
-              name="speed"
-              class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
-            >
-              <option value="1" selected={@speed == 1}>1x</option>
-              <option value="2" selected={@speed == 2}>2x</option>
-              <option value="4" selected={@speed == 4}>4x</option>
-              <option value="8" selected={@speed == 8}>8x</option>
-            </select>
-          </form>
-          <form id="session-scrub" phx-change="scrub" class="flex min-w-64 flex-1 items-center gap-2">
-            <input
-              type="range"
-              name="cursor"
-              min="0"
-              max={max(length(@detail.events) - 1, 0)}
-              value={@cursor}
-              class="w-full"
-            />
-            <span class="text-xs text-slate-400">{@cursor + 1}/{length(@detail.events)}</span>
-          </form>
         </div>
       </section>
 
@@ -516,8 +633,13 @@ defmodule ChronogameWeb.DashboardLive.Session do
     do: "Case #{attempt_id || "—"} · #{map || "unknown map"}"
 
   defp crash_title(%{issue: %{title: title}}) when is_binary(title), do: title
+  defp crash_title(%{message: message}) when is_binary(message) and message != "", do: message
   defp crash_title(crash), do: crash.event_id
 
+  defp real_crashes(crashes), do: Enum.reject(crashes, &SessionLink.sdk_noise?/1)
+  defp sdk_crash_warnings(crashes), do: Enum.filter(crashes, &SessionLink.sdk_noise?/1)
+
+  defp parse_speed("0.5"), do: 0.5
   defp parse_speed(speed) when speed in ["1", "2", "4", "8"], do: String.to_integer(speed)
   defp parse_speed(_), do: 1
 
@@ -651,6 +773,46 @@ defmodule ChronogameWeb.DashboardLive.Session do
   defp blank_to_nil(nil), do: nil
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
+
+  defp feed_events(events) do
+    Enum.map(events, fn event ->
+      %{
+        name: event.name,
+        offset_ms: event.offset_ms,
+        payload: event.payload
+      }
+    end)
+  end
+
+  defp timeline_ticks(feed, crash_markers, frames) do
+    max_t =
+      [
+        0
+        | Enum.map(feed, & &1.t) ++
+            Enum.map(crash_markers, & &1.t_ms) ++ Enum.map(frames, &(&1["t"] || 0))
+      ]
+      |> Enum.max()
+      |> max(1)
+
+    feed
+    |> Enum.filter(&(&1.kind in ["found", "hint", "ui", "crash", "tap"]))
+    |> Enum.map(fn entry ->
+      %{
+        id: entry.id,
+        t: entry.t,
+        kind: entry.kind,
+        label: entry.label,
+        left: min(entry.t / max_t * 100, 100)
+      }
+    end)
+  end
+
+  defp tick_class("found"), do: "bg-emerald-400"
+  defp tick_class("hint"), do: "bg-amber-300"
+  defp tick_class("ui"), do: "bg-sky-400"
+  defp tick_class("crash"), do: "bg-rose-400"
+  defp tick_class("tap"), do: "bg-slate-400"
+  defp tick_class(_), do: "bg-slate-500"
 
   defp assign_pin_status(socket) do
     session_id = socket.assigns.detail.session.session_id

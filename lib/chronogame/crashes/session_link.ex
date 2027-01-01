@@ -217,24 +217,21 @@ defmodule Chronogame.Crashes.SessionLink do
   end
 
   def crash_markers(game_id, session_id, crashes, origin) do
-    Enum.map(crashes, fn crash ->
-      t_ms =
-        case origin do
-          %DateTime{} = origin -> max(DateTime.diff(crash.occurred_at, origin, :millisecond), 0)
-          _ -> 0
-        end
+    crashes
+    |> Enum.reject(&sdk_noise?/1)
+    |> Enum.map(&marker_for(game_id, session_id, &1, origin))
+  end
 
-      %{
-        event_id: crash.event_id,
-        issue_id: crash.issue_id,
-        title: crash.message || crash.event_id,
-        occurred_at: crash.occurred_at,
-        t_ms: t_ms,
-        attempt_id: crash.attempt_id,
-        session_id: session_id,
-        game_id: game_id
-      }
-    end)
+  def sdk_warnings(game_id, session_id, crashes, origin) do
+    crashes
+    |> Enum.filter(&sdk_noise?/1)
+    |> Enum.map(&marker_for(game_id, session_id, &1, origin))
+  end
+
+  def sdk_noise?(crash) do
+    level = crash_level(crash)
+    message = crash_message(crash)
+    level in ["error", "warning"] and sentry_sdk_message?(message)
   end
 
   def replay_origin(game_id, session_id) when is_binary(session_id) do
@@ -252,6 +249,63 @@ defmodule Chronogame.Crashes.SessionLink do
   end
 
   def replay_exists?(_, _), do: false
+
+  defp marker_for(game_id, session_id, crash, origin) do
+    t_ms =
+      case origin do
+        %DateTime{} = origin -> max(DateTime.diff(crash.occurred_at, origin, :millisecond), 0)
+        _ -> 0
+      end
+
+    %{
+      event_id: crash.event_id,
+      issue_id: crash.issue_id,
+      title: crash.message || crash.event_id,
+      occurred_at: crash.occurred_at,
+      t_ms: t_ms,
+      attempt_id: crash.attempt_id,
+      session_id: session_id,
+      game_id: game_id,
+      level: crash_level(crash)
+    }
+  end
+
+  defp crash_level(%{level: level}) when is_binary(level) and level != "",
+    do: String.downcase(level)
+
+  defp crash_level(%{payload: payload}) when is_map(payload) do
+    case payload["level"] || payload[:level] do
+      level when is_binary(level) and level != "" -> String.downcase(level)
+      _ -> "error"
+    end
+  end
+
+  defp crash_level(_), do: "error"
+
+  defp crash_message(%{message: message}) when is_binary(message) and message != "", do: message
+
+  defp crash_message(%{payload: payload}) when is_map(payload) do
+    cond do
+      is_binary(payload["message"]) ->
+        payload["message"]
+
+      is_map(payload["message"]) ->
+        payload["message"]["formatted"] || payload["message"]["message"] || ""
+
+      true ->
+        ""
+    end
+  end
+
+  defp crash_message(_), do: ""
+
+  defp sentry_sdk_message?(message) when is_binary(message) do
+    message
+    |> String.trim()
+    |> String.starts_with?("Sentry:")
+  end
+
+  defp sentry_sdk_message?(_), do: false
 
   defp persist(%CrashEvent{} = crash, link) do
     attrs = %{

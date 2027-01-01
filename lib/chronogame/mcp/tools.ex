@@ -525,7 +525,10 @@ defmodule Chronogame.MCP.Tools do
   defp description("get_heatmap_summary"), do: "Heatmap totals for one map"
   defp description("list_issues"), do: "List crash issues"
   defp description("get_issue"), do: "Crash issue detail"
-  defp description("list_feedback"), do: "List feedback with kind, status, map, and rating filters"
+
+  defp description("list_feedback"),
+    do: "List feedback with kind, status, map, and rating filters"
+
   defp description("funnel"), do: "Ordered event funnel with conversion"
   defp description("retention"), do: "D1, D7, and D30 retention"
   defp description("players"), do: "Player counts by platform"
