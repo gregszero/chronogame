@@ -117,6 +117,10 @@ defmodule ChronogameWeb.MCPTest do
     players = mcp_tool(token, "players", %{"game" => game.slug})
     assert players["total"] >= 1
     refute inspect(players) =~ "mcp-player"
+
+    performance = mcp_tool(token, "performance", %{"game" => game.slug, "days" => 7})
+    assert is_map(performance["kpis"])
+    assert Map.has_key?(performance["kpis"], "median_fps")
   end
 
   test "caps query limits and hides opted-out players", %{token: token, game: game} do

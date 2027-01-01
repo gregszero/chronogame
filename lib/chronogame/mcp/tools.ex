@@ -12,6 +12,7 @@ defmodule Chronogame.MCP.Tools do
   alias Chronogame.Feedback
   alias Chronogame.Games
   alias Chronogame.Heatmaps
+  alias Chronogame.Performance
   alias Chronogame.Players.Insights
   alias Chronogame.Repo
   alias Chronogame.Replays
@@ -25,6 +26,7 @@ defmodule Chronogame.MCP.Tools do
   @tool_names ~w(
     list_games get_overview query_events event_breakdown list_sessions get_session
     get_replay_summary get_heatmap_summary list_issues get_issue list_feedback funnel retention players
+    performance
   )
 
   def names, do: @tool_names
@@ -321,6 +323,30 @@ defmodule Chronogame.MCP.Tools do
     end
   end
 
+  defp dispatch(token, "performance", args) do
+    with {:ok, game} <- fetch_game(token, args) do
+      hours = clamp_days(args["days"], 7) * 24
+
+      dashboard =
+        Performance.dashboard(game.id,
+          hours: hours,
+          app_version: args["app_version"],
+          device_tier: args["device_tier"],
+          map_id: args["map_id"]
+        )
+
+      {:ok,
+       %{
+         game: game.slug,
+         hours: hours,
+         kpis: dashboard.kpis,
+         regressions: dashboard.regressions,
+         maps: dashboard.maps,
+         tiers: dashboard.tiers
+       }}
+    end
+  end
+
   defp visible_events(game_id) do
     from e in Chronogame.Analytics.Event,
       left_join: p in Chronogame.Players.Player,
@@ -495,5 +521,6 @@ defmodule Chronogame.MCP.Tools do
   defp description("funnel"), do: "Ordered event funnel with conversion"
   defp description("retention"), do: "D1, D7, and D30 retention"
   defp description("players"), do: "Player counts by platform"
+  defp description("performance"), do: "FPS, load times, memory, and version regressions"
   defp description(_), do: "Read-only analytics tool"
 end

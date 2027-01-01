@@ -24,11 +24,11 @@ defmodule ChronogameWeb.DashboardComponents do
     assigns = assign(assigns, :max, max)
 
     ~H"""
-    <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div class="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4">
       <div class="mb-4 flex items-center justify-between">
         <h2 class="text-sm font-semibold text-slate-200">{@title}</h2>
       </div>
-      <div class="flex h-40 items-end gap-1">
+      <div class="flex h-40 min-w-0 items-end gap-1 overflow-hidden">
         <div :for={point <- @series} class="flex-1 flex flex-col items-center justify-end h-full">
           <div
             class="w-full rounded-t bg-cyan-400/80"

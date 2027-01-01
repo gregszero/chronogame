@@ -171,6 +171,12 @@ Optional device fields on each event:
 
 The Players dashboard keeps the latest known value per player. Crash envelopes can also fill these from Sentry `contexts.device` and `contexts.os`.
 
+### Performance
+
+Clients send 30–60s summaries, not per-frame rows, to `POST /api/v1/perf`. See [docs/performance.md](docs/performance.md) for the Godot contract. The dashboard Performance page shows FPS, load times, memory, device-tier correlation, and version regressions. Opted-out players are excluded.
+
+### Feedback
+
 ### Sentry DSN
 
 ```

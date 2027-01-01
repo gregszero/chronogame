@@ -12,6 +12,7 @@ alias Chronogame.{
   Games,
   Heatmaps,
   Maps,
+  Performance,
   Players,
   Repo,
   Replays
@@ -58,6 +59,282 @@ defmodule Seeds do
       game ->
         {game, nil}
     end
+  end
+
+  def seed_performance(game, flavor) do
+    now = DateTime.utc_now()
+
+    devices = [
+      %{
+        model: "Pixel 6a",
+        os_name: "Android",
+        os_version: "13",
+        tier: "low",
+        platform: "android",
+        renderer: "mobile",
+        resolution: "1080x2400"
+      },
+      %{
+        model: "Pixel 8",
+        os_name: "Android",
+        os_version: "14",
+        tier: "mid",
+        platform: "android",
+        renderer: "mobile",
+        resolution: "1080x2400"
+      },
+      %{
+        model: "iPhone 15",
+        os_name: "iOS",
+        os_version: "17.2",
+        tier: "high",
+        platform: "ios",
+        renderer: "mobile",
+        resolution: "1179x2556"
+      },
+      %{
+        model: "Windows PC",
+        os_name: "Windows",
+        os_version: "11",
+        tier: "high",
+        platform: "windows",
+        renderer: "forward_plus",
+        resolution: "1920x1080"
+      }
+    ]
+
+    devices =
+      Enum.filter(devices, fn device ->
+        flavor.platforms == [] or device.platform in flavor.platforms or
+          "web" in flavor.platforms
+      end)
+
+    devices = if devices == [], do: devices_fallback(flavor), else: devices
+
+    samples =
+      for day <- 0..6,
+          n <- 1..10 do
+        device = Enum.random(devices)
+        version = Enum.random(flavor.versions)
+        map_id = Enum.random(flavor.maps)
+        install = "#{game.slug}-perf-#{device.tier}-#{rem(n, 4)}"
+        session = "#{install}-s#{day}-#{n}"
+        ts = DateTime.add(now, -day * 86_400 - Enum.random(0..20_000), :second)
+        fps = fps_for(version, device.tier, map_id, flavor.versions)
+
+        %{
+          "sample_id" => Ecto.UUID.generate(),
+          "name" => "perf_sample",
+          "install_id" => install,
+          "session_id" => session,
+          "timestamp" => DateTime.to_iso8601(ts),
+          "map_id" => map_id,
+          "window_ms" => Enum.random([30_000, 45_000, 60_000]),
+          "fps_avg" => fps,
+          "fps_p5" => Float.round(fps * 0.82, 1),
+          "fps_p1" => Float.round(fps * 0.64, 1),
+          "frame_ms_p95" => Float.round(1000 / max(fps * 0.8, 1), 1),
+          "frame_ms_p99" => Float.round(1000 / max(fps * 0.6, 1), 1),
+          "jank_count" => jank_for(fps),
+          "mem_static_avg_mb" => mem_for(device.tier, version, flavor.versions) - 18,
+          "mem_static_peak_mb" => mem_for(device.tier, version, flavor.versions),
+          "mem_video_avg_mb" => mem_for(device.tier, version, flavor.versions) * 0.45,
+          "mem_video_peak_mb" => mem_for(device.tier, version, flavor.versions) * 0.52,
+          "draw_calls_avg" => draw_for(map_id),
+          "draw_calls_peak" => draw_for(map_id) + 180,
+          "object_count_avg" => 1800 + draw_for(map_id),
+          "object_count_peak" => 2100 + draw_for(map_id),
+          "battery_pct" => Enum.random(20..95),
+          "battery_state" => Enum.random(["charging", "discharging"]),
+          "thermal_state" => Enum.random(["nominal", "fair", "serious"]),
+          "device_model" => device.model,
+          "os_name" => device.os_name,
+          "os_version" => device.os_version,
+          "device_tier" => device.tier,
+          "platform" => device.platform,
+          "app_version" => version,
+          "content_version" => Enum.random(["c2", "c3"]),
+          "renderer" => device.renderer,
+          "resolution" => device.resolution
+        }
+      end
+
+    timings =
+      for day <- 0..6, n <- 1..6 do
+        device = Enum.random(devices)
+        version = Enum.random(flavor.versions)
+        map_id = Enum.random(flavor.maps)
+        install = "#{game.slug}-perf-#{device.tier}-#{rem(n, 4)}"
+        ts = DateTime.add(now, -day * 86_400 - Enum.random(0..20_000), :second)
+        latest? = version == List.last(flavor.versions)
+
+        [
+          timing(install, ts, device, version, "cold_start", cold_for(device.tier, latest?), nil),
+          timing(
+            install,
+            DateTime.add(ts, 2, :second),
+            device,
+            version,
+            "first_interactive",
+            cold_for(device.tier, latest?) + 400,
+            nil
+          ),
+          timing(
+            install,
+            DateTime.add(ts, 8, :second),
+            device,
+            version,
+            "map_load",
+            map_load_for(map_id, device.tier, latest?),
+            map_id
+          ),
+          timing(
+            install,
+            DateTime.add(ts, 4, :second),
+            device,
+            version,
+            "asset_download",
+            Enum.random(200..1800),
+            nil
+          )
+        ]
+      end
+      |> List.flatten()
+
+    (samples ++ timings)
+    |> Enum.chunk_every(50)
+    |> Enum.each(fn batch ->
+      {:ok, _} = Performance.ingest_batch(game, %{"items" => batch})
+    end)
+
+    opted = "#{game.slug}-perf-optout"
+    {:ok, _} = Players.set_opt_out(game.id, opted, true)
+
+    {:ok, _} =
+      Performance.ingest_batch(game, %{
+        "samples" => [
+          %{
+            "sample_id" => Ecto.UUID.generate(),
+            "install_id" => opted,
+            "session_id" => "#{opted}-s1",
+            "timestamp" => DateTime.to_iso8601(now),
+            "map_id" => hd(flavor.maps),
+            "window_ms" => 45_000,
+            "fps_avg" => 12.0,
+            "fps_p5" => 8.0,
+            "fps_p1" => 5.0,
+            "frame_ms_p95" => 80.0,
+            "frame_ms_p99" => 120.0,
+            "jank_count" => 40,
+            "device_tier" => "low",
+            "app_version" => List.last(flavor.versions),
+            "platform" => hd(flavor.platforms)
+          }
+        ]
+      })
+  end
+
+  defp devices_fallback(flavor) do
+    [
+      %{
+        model: "Generic Device",
+        os_name: hd(flavor.platforms) || "unknown",
+        os_version: "1",
+        tier: "mid",
+        platform: hd(flavor.platforms) || "web",
+        renderer: "gl_compatibility",
+        resolution: "1280x720"
+      }
+    ]
+  end
+
+  defp fps_for(version, tier, map_id, versions) do
+    base =
+      case tier do
+        "low" -> 34.0
+        "mid" -> 52.0
+        _ -> 60.0
+      end
+
+    map_penalty =
+      case map_id do
+        "observatory" -> 10.0
+        "night-market" -> 8.0
+        "manor" -> 4.0
+        "canopy" -> 3.0
+        _ -> 0.0
+      end
+
+    version_penalty = if version == List.last(versions), do: 7.0, else: 0.0
+    Float.round(max(base - map_penalty - version_penalty + :rand.uniform() * 3, 12.0), 1)
+  end
+
+  defp jank_for(fps) when fps < 30, do: Enum.random(8..22)
+  defp jank_for(fps) when fps < 45, do: Enum.random(2..8)
+  defp jank_for(_), do: Enum.random(0..2)
+
+  defp mem_for(tier, version, versions) do
+    base =
+      case tier do
+        "low" -> 280.0
+        "mid" -> 390.0
+        _ -> 460.0
+      end
+
+    bump = if version == List.last(versions), do: 36.0, else: 0.0
+    Float.round(base + bump + :rand.uniform() * 12, 1)
+  end
+
+  defp draw_for("observatory"), do: 1400
+  defp draw_for("night-market"), do: 1250
+  defp draw_for("manor"), do: 980
+  defp draw_for(_), do: 760
+
+  defp cold_for(tier, latest?) do
+    base =
+      case tier do
+        "low" -> 2400
+        "mid" -> 1700
+        _ -> 1200
+      end
+
+    base + if(latest?, do: 450, else: 0) + Enum.random(0..180)
+  end
+
+  defp map_load_for(map_id, tier, latest?) do
+    base =
+      case map_id do
+        "observatory" -> 2100
+        "night-market" -> 1900
+        "manor" -> 1400
+        "canopy" -> 1300
+        _ -> 900
+      end
+
+    tier_bump = if tier == "low", do: 350, else: 0
+    base + tier_bump + if(latest?, do: 280, else: 0) + Enum.random(0..120)
+  end
+
+  defp timing(install, ts, device, version, kind, duration, map_id) do
+    %{
+      "timing_id" => Ecto.UUID.generate(),
+      "name" => "load_timing",
+      "kind" => kind,
+      "install_id" => install,
+      "session_id" => "#{install}-load",
+      "timestamp" => DateTime.to_iso8601(ts),
+      "duration_ms" => duration,
+      "map_id" => map_id,
+      "device_model" => device.model,
+      "os_name" => device.os_name,
+      "os_version" => device.os_version,
+      "device_tier" => device.tier,
+      "platform" => device.platform,
+      "app_version" => version,
+      "content_version" => "c3",
+      "renderer" => device.renderer,
+      "resolution" => device.resolution
+    }
   end
 
   def seed_game(game, flavor) do
@@ -695,6 +972,31 @@ if replay_count == 0 do
   IO.puts("Seeded map images, replay chunks, and heatmap points")
 else
   IO.puts("Replay chunks already present; skipped heatmap replay ingest")
+end
+
+perf_count =
+  case Repo.query("SELECT COUNT(*) FROM perf_samples") do
+    {:ok, %{rows: [[count]]}} -> count
+    _ -> 0
+  end
+
+if perf_count == 0 do
+  Seeds.seed_performance(loupe, %{
+    versions: ["0.4.1", "0.4.2", "0.5.0"],
+    maps: ["harbor", "manor", "observatory"],
+    platforms: loupe.platforms
+  })
+
+  Seeds.seed_performance(supercreep, %{
+    versions: ["0.1.0", "0.1.3", "0.2.0"],
+    maps: ["foundry", "canopy", "night-market"],
+    platforms: supercreep.platforms
+  })
+
+  Performance.refresh_aggregates!()
+  IO.puts("Seeded performance samples and load timings")
+else
+  IO.puts("Performance samples already present; skipped perf ingest")
 end
 
 IO.puts("""

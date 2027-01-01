@@ -64,9 +64,14 @@ defmodule Chronogame.Analytics do
     server_now = to_usec(DateTime.utc_now())
 
     try do
-      with {:ok, envelope} <- normalize_event(raw, server_now),
-           {:ok, envelope} <- apply_event_schema(game, envelope) do
-        persist_with_claim(game, envelope, batch_opt_out, server_now)
+      with {:ok, envelope} <- normalize_event(raw, server_now) do
+        if envelope.name in ["perf_sample", "load_timing"] do
+          Chronogame.Performance.ingest_from_event(game, envelope, batch_opt_out)
+        else
+          with {:ok, envelope} <- apply_event_schema(game, envelope) do
+            persist_with_claim(game, envelope, batch_opt_out, server_now)
+          end
+        end
       end
     rescue
       exception ->
