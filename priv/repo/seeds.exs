@@ -3,7 +3,19 @@
 #     mix ecto.seed
 #     mix setup
 
-alias Chronogame.{Accounts, Analytics, Crashes, Feedback, Games, Repo}
+alias Chronogame.{
+  Accounts,
+  Analytics,
+  Crashes,
+  Feedback,
+  Games,
+  Heatmaps,
+  Maps,
+  Players,
+  Repo,
+  Replays
+}
+
 alias Chronogame.Analytics.{FirstSeen, RetentionSimulator}
 
 prod? = System.get_env("MIX_ENV") == "prod"
@@ -148,12 +160,17 @@ defmodule Seeds do
   end
 
   defp seed_payload("hint_used", flavor) do
+    target = Enum.random(flavor[:targets] || ["lantern", "grandma", "ledger"])
+    {x, y} = object_xy(target)
+
     %{
       "attempt_id" => Ecto.UUID.generate(),
       "map" => Enum.random(flavor.maps),
-      "target" => Enum.random(flavor[:targets] || ["lantern", "grandma", "ledger"]),
+      "target" => target,
       "source" => Enum.random(["wallet", "ad", "unlimited"]),
-      "balance" => Enum.random(0..4)
+      "balance" => Enum.random(0..4),
+      "x" => x,
+      "y" => y
     }
   end
 
@@ -179,12 +196,13 @@ defmodule Seeds do
 
   defp seed_payload("object_found", flavor) do
     target = Enum.random(flavor[:targets] || ["lantern", "grandma", "ledger"])
+    {x, y} = object_xy(target)
 
     %{
       "attempt_id" => Ecto.UUID.generate(),
       "map" => Enum.random(flavor.maps),
       "finds" => [
-        %{"id" => target, "hint_used" => Enum.random([true, false])}
+        %{"id" => target, "hint_used" => Enum.random([true, false]), "x" => x, "y" => y}
       ]
     }
   end
@@ -258,6 +276,12 @@ defmodule Seeds do
     end
   end
 
+  defp object_xy("lantern"), do: {2.4, 10.2}
+  defp object_xy("grandma"), do: {-4.1, 16.4}
+  defp object_xy("ledger"), do: {8.0, 6.5}
+  defp object_xy("compass"), do: {0.2, 18.1}
+  defp object_xy(_), do: {1.0, 8.0}
+
   defp crash_payload(game, install, flavor, profile) do
     %{
       "event_id" => random_event_id(),
@@ -312,6 +336,239 @@ defmodule Seeds do
 
   defp random_event_id do
     Ecto.UUID.generate() |> String.replace("-", "")
+  end
+
+  def seed_map_images(game) do
+    Enum.each(heatmap_maps(), fn map ->
+      if map.image? do
+        {width, height} = image_size_for(map.bounds)
+        image = demo_png(width, height, map)
+
+        {:ok, _} =
+          Maps.put_map(game, map.id, image, "image/png", %{
+            "version" => map.version,
+            "name" => map.name,
+            "bounds" => stringify_bounds(map.bounds)
+          })
+      end
+    end)
+  end
+
+  def seed_heatmaps(game) do
+    maps = heatmap_maps()
+
+    {:ok, _} = Players.set_opt_out(game.id, "loupe-heatmap-optout", true)
+
+    platforms = game.platforms
+    versions = ["c2", "c3"]
+
+    for i <- 1..18, map <- maps do
+      install = "loupe-heatmap-#{String.pad_leading(Integer.to_string(i), 3, "0")}"
+      platform = Enum.random(platforms)
+      version = Enum.random(versions)
+      session = "#{install}-#{map.id}"
+
+      started =
+        DateTime.add(
+          DateTime.utc_now(),
+          -Enum.random(0..10) * 86_400 - Enum.random(0..8_000),
+          :second
+        )
+
+      {:ok, _} =
+        Players.upsert_from_event(game.id, %{
+          install_id: install,
+          platform: platform,
+          seen_at: started
+        })
+
+      chunk = demo_chunk(session, install, map, version, started, i)
+      raw = Jason.encode!(chunk)
+      {:ok, _} = Replays.ingest_chunk(game, chunk, raw)
+    end
+
+    # Opted-out player traffic must not land on the heatmap.
+    opt_map = hd(maps)
+
+    opt_chunk =
+      demo_chunk("optout-harbor", "loupe-heatmap-optout", opt_map, "c3", DateTime.utc_now(), 99)
+
+    {:ok, %{status: "opted_out"}} =
+      Replays.ingest_chunk(game, opt_chunk, Jason.encode!(opt_chunk))
+  end
+
+  defp heatmap_maps do
+    [
+      %{
+        id: "harbor",
+        name: "Harbor",
+        version: "c3",
+        bounds: %{min_x: -12.5, min_y: 4.0, max_x: 18.0, max_y: 22.5},
+        image?: true,
+        palette: {18, 52, 86}
+      },
+      %{
+        id: "manor",
+        name: "Manor",
+        version: "c3",
+        bounds: %{min_x: -8.0, min_y: -6.0, max_x: 16.0, max_y: 14.0},
+        image?: true,
+        palette: {62, 38, 28}
+      },
+      %{
+        id: "observatory",
+        name: "Observatory",
+        version: "c2",
+        bounds: %{min_x: -10.0, min_y: 0.0, max_x: 10.0, max_y: 20.0},
+        image?: false,
+        palette: {24, 28, 48}
+      }
+    ]
+  end
+
+  defp demo_chunk(session, install, map, version, started, seed) do
+    objects = [
+      {"lantern", 2.4, 10.2},
+      {"grandma", -4.1, 16.4},
+      {"ledger", 8.0, 6.5},
+      {"compass", 0.2, 18.1}
+    ]
+
+    {obj, ox, oy} = Enum.at(objects, rem(seed, 4))
+    stuck_x = ox + 3.2
+    stuck_y = oy - 2.1
+
+    tap_frames =
+      for n <- 0..11 do
+        %{
+          "t" => 400 + n * 180,
+          "k" => "tap",
+          "x" => ox + :rand.uniform() * 1.2 - 0.6,
+          "y" => oy + :rand.uniform() * 1.2 - 0.6,
+          "sx" => 640,
+          "sy" => 360,
+          "r" => if(n == 11, do: "found", else: "wrong"),
+          "obj" => if(n == 11, do: obj, else: nil)
+        }
+      end
+
+    stuck_taps =
+      for n <- 0..5 do
+        %{
+          "t" => 3_200 + n * 220,
+          "k" => "tap",
+          "x" => stuck_x + :rand.uniform() * 0.4,
+          "y" => stuck_y + :rand.uniform() * 0.4,
+          "sx" => 700,
+          "sy" => 400,
+          "r" => "none"
+        }
+      end
+
+    %{
+      "session_id" => session,
+      "player_id" => install,
+      "attempt_id" => "att-#{session}",
+      "map" => map.id,
+      "map_version" => version,
+      "seq" => 0,
+      "started_at" => DateTime.to_iso8601(started),
+      "viewport" => %{"w" => 1280, "h" => 720},
+      "bounds" => stringify_bounds(map.bounds),
+      "frames" =>
+        [
+          %{"t" => 0, "k" => "state", "screen" => "case"},
+          %{
+            "t" => 80,
+            "k" => "cam",
+            "x" => ox,
+            "y" => oy,
+            "zoom" => 1.1,
+            "yaw" => 12,
+            "fp" => [[ox - 3, oy + 3], [ox + 3, oy + 3], [ox + 3, oy - 3], [ox - 3, oy - 3]]
+          },
+          %{"t" => 200, "k" => "focus", "on" => true}
+        ] ++
+          tap_frames ++
+          stuck_taps ++
+          [
+            %{
+              "t" => 12_400,
+              "k" => "cam",
+              "x" => stuck_x,
+              "y" => stuck_y,
+              "zoom" => 1.4,
+              "yaw" => 8
+            },
+            %{"t" => 12_600, "k" => "hint", "target" => obj, "x" => ox, "y" => oy},
+            %{"t" => 12_800, "k" => "focus", "on" => false},
+            %{"t" => 13_200, "k" => "found", "obj" => obj, "x" => ox, "y" => oy}
+          ]
+    }
+  end
+
+  defp image_size_for(bounds) do
+    span_x = bounds.max_x - bounds.min_x
+    span_y = bounds.max_y - bounds.min_y
+    width = 640
+    height = max(160, round(width * span_y / span_x))
+    {width, height}
+  end
+
+  defp stringify_bounds(bounds) do
+    %{
+      "min_x" => bounds.min_x,
+      "min_y" => bounds.min_y,
+      "max_x" => bounds.max_x,
+      "max_y" => bounds.max_y
+    }
+  end
+
+  defp demo_png(width, height, map) do
+    {br, bg, bb} = map.palette
+
+    raw =
+      for y <- 0..(height - 1), into: <<>> do
+        row =
+          for x <- 0..(width - 1), into: <<>> do
+            nx = x / width
+            ny = y / height
+            dock = ny > 0.62
+            path = abs(nx - 0.48) < 0.04
+            building = nx > 0.18 and nx < 0.34 and ny > 0.22 and ny < 0.48
+            glow = (nx - 0.72) * (nx - 0.72) + (ny - 0.38) * (ny - 0.38) < 0.012
+
+            {r, g, b} =
+              cond do
+                glow -> {min(255, br + 140), min(255, bg + 90), min(255, bb + 20)}
+                building -> {min(255, br + 40), min(255, bg + 24), min(255, bb + 10)}
+                path -> {min(255, br + 28), min(255, bg + 22), min(255, bb + 16)}
+                dock -> {max(0, br - 8), min(255, bg + 18), min(255, bb + 30)}
+                true -> {br + trunc(ny * 20), bg + trunc(nx * 16), bb + trunc((1 - ny) * 18)}
+              end
+
+            <<r, g, b>>
+          end
+
+        <<0, row::binary>>
+      end
+
+    png_bytes(width, height, raw)
+  end
+
+  defp png_bytes(width, height, raw) do
+    ihdr = <<width::32, height::32, 8, 2, 0, 0, 0>>
+    idat = :zlib.compress(raw)
+
+    <<137, 80, 78, 71, 13, 10, 26, 10>> <>
+      png_chunk("IHDR", ihdr) <>
+      png_chunk("IDAT", idat) <>
+      png_chunk("IEND", <<>>)
+  end
+
+  defp png_chunk(type, data) do
+    crc = :erlang.crc32(type <> data)
+    <<byte_size(data)::32, type::binary, data::binary, crc::32>>
   end
 end
 
@@ -382,6 +639,22 @@ else
   FirstSeen.backfill!()
   Analytics.refresh_aggregates!()
   IO.puts("Seeded retention cohorts for Loupe and supercreep")
+end
+
+replay_count =
+  case Repo.query("SELECT COUNT(*) FROM replay_chunks") do
+    {:ok, %{rows: [[count]]}} -> count
+    _ -> 0
+  end
+
+Seeds.seed_map_images(loupe)
+
+if replay_count == 0 do
+  Seeds.seed_heatmaps(loupe)
+  Heatmaps.refresh_aggregates!()
+  IO.puts("Seeded map images, replay chunks, and heatmap points")
+else
+  IO.puts("Replay chunks already present; skipped heatmap replay ingest")
 end
 
 IO.puts("""

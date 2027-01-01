@@ -428,7 +428,7 @@ defmodule Chronogame.Analytics do
 
   def refresh_aggregates! do
     for view <-
-          ~w(events_per_game_hourly events_per_game_daily daily_active_players daily_sessions event_names_daily daily_player_app_versions) do
+          ~w(events_per_game_hourly events_per_game_daily daily_active_players daily_sessions event_names_daily daily_player_app_versions heatmap_points_daily) do
       Repo.query!("CALL refresh_continuous_aggregate('#{view}', NULL, NULL)")
     end
 
@@ -524,6 +524,7 @@ defmodule Chronogame.Analytics do
 
       broadcast_event(game, event)
       Chronogame.LiveActivity.track(game.id, envelope.session_id, player_id)
+      Chronogame.Heatmaps.ingest_event(game, player, event)
 
       {:ok, :accepted, envelope.event_id}
     end

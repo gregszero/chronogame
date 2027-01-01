@@ -96,6 +96,9 @@ defmodule ChronogameWeb.MCPTest do
     assert is_list(replay["cases"])
     refute Map.has_key?(replay, "frames")
 
+    heatmap = mcp_tool(token, "get_heatmap_summary", %{"game" => game.slug, "map_id" => "harbor"})
+    assert is_map(heatmap["totals"])
+
     assert is_list(mcp_tool(token, "list_issues", %{"game" => game.slug})["issues"])
     assert is_list(mcp_tool(token, "list_feedback", %{"game" => game.slug})["feedback"])
 
