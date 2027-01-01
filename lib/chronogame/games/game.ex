@@ -123,20 +123,13 @@ defmodule Chronogame.Games.Game do
       add_error(
         changeset,
         :cors_origins,
-        "must be http(s) origins such as https://www.crazygames.com"
+        "must be http(s) origins such as https://www.crazygames.com, https://*.example.com, or http://localhost:*"
       )
     end
   end
 
   defp valid_origin?(origin) when is_binary(origin) do
-    case URI.parse(origin) do
-      %URI{scheme: scheme, host: host, path: path, query: nil, fragment: nil}
-      when scheme in ["http", "https"] and is_binary(host) and host != "" and path in [nil, ""] ->
-        true
-
-      _ ->
-        false
-    end
+    match?({:ok, _}, Chronogame.Games.parse_origin(origin, allow_wildcards?: true))
   end
 
   defp valid_origin?(_), do: false

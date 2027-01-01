@@ -71,7 +71,7 @@ If the S3 vars are empty, files are stored on local disk. In production that dir
 
 Game clients authenticate with a per-game API key. Never put a server secret in a client.
 
-Browser clients must send an `Origin` that is on the game's CORS allowlist (dashboard → game settings). Native clients that omit `Origin` keep working. The API no longer responds with `Access-Control-Allow-Origin: *`.
+Browser clients must send an `Origin` that is on the game's CORS allowlist (dashboard → game settings). Native clients that omit `Origin` keep working. The API no longer responds with `Access-Control-Allow-Origin: *`. Allowlist entries may use a leading subdomain wildcard (`https://*.game-files.crazygames.com`) or any-port suffix (`http://localhost:*`). A subdomain wildcard matches one or more labels, requires the same scheme, and does not match the bare parent domain.
 
 ### SDK config
 
@@ -107,7 +107,7 @@ curl -X POST http://localhost:4000/api/v1/events \
   }'
 ```
 
-Batches are idempotent on `event_id`. The response stays `202` and still includes summary counts (`accepted`, `duplicates`, `opted_out`, `errors`) plus `rejected` and a per-index `results` array:
+Batches are idempotent on `event_id`. Timestamps may be ISO8601 with 0–9 fractional digits and either `Z` or a numeric offset; they are stored as UTC microseconds. An invalid timestamp is a per-event `rejected` result and does not consume the event id. If a previous crash claimed an id without storing the event, a retry stores it instead of returning `duplicate`. The response stays `202` and still includes summary counts (`accepted`, `duplicates`, `opted_out`, `errors`) plus `rejected` and a per-index `results` array:
 
 ```json
 {

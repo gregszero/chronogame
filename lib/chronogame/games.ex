@@ -143,8 +143,7 @@ defmodule Chronogame.Games do
   end
 
   def origin_allowed?(%Game{} = game, origin) when is_binary(origin) do
-    normalized = normalize_origin(origin)
-    Enum.any?(game.cors_origins || [], &(normalize_origin(&1) == normalized))
+    Enum.any?(game.cors_origins || [], &origin_matches?(&1, origin))
   end
 
   def origin_allowed?(_, _), do: false
@@ -201,6 +200,76 @@ defmodule Chronogame.Games do
   end
 
   def normalize_origin(_), do: nil
+
+  def origin_matches?(pattern, origin) when is_binary(pattern) and is_binary(origin) do
+    with {:ok, allowed} <- parse_origin(pattern, allow_wildcards?: true),
+         {:ok, incoming} <- parse_origin(origin, allow_wildcards?: false) do
+      allowed.scheme == incoming.scheme and
+        host_matches?(allowed, incoming) and
+        port_matches?(allowed, incoming)
+    else
+      _ -> false
+    end
+  end
+
+  def origin_matches?(_, _), do: false
+
+  def parse_origin(origin, opts \\ []) when is_binary(origin) do
+    allow_wildcards? = Keyword.get(opts, :allow_wildcards?, false)
+    value = normalize_origin(origin)
+
+    case Regex.run(
+           ~r/^(https?):\/\/(\*\.)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::(\d+|\*))?$/,
+           value
+         ) do
+      [_, scheme, wildcard, host, port] ->
+        build_parsed_origin(scheme, wildcard == "*.", host, port, allow_wildcards?)
+
+      [_, scheme, wildcard, host] ->
+        build_parsed_origin(scheme, wildcard == "*.", host, nil, allow_wildcards?)
+
+      _ ->
+        :error
+    end
+  end
+
+  defp build_parsed_origin(scheme, wildcard?, host, port, allow_wildcards?) do
+    cond do
+      wildcard? and not allow_wildcards? ->
+        :error
+
+      port == "*" and not allow_wildcards? ->
+        :error
+
+      String.contains?(host, "*") ->
+        :error
+
+      true ->
+        {:ok,
+         %{
+           scheme: scheme,
+           wildcard?: wildcard?,
+           host: host,
+           port: parse_origin_port(scheme, port)
+         }}
+    end
+  end
+
+  defp parse_origin_port(_scheme, "*"), do: :any
+  defp parse_origin_port(_scheme, port) when is_binary(port), do: String.to_integer(port)
+  defp parse_origin_port("https", nil), do: 443
+  defp parse_origin_port("http", nil), do: 80
+
+  defp host_matches?(%{wildcard?: true, host: parent}, %{host: host}) do
+    String.ends_with?(host, "." <> parent) and host != parent
+  end
+
+  defp host_matches?(%{host: host}, %{host: host}), do: true
+  defp host_matches?(_, _), do: false
+
+  defp port_matches?(%{port: :any}, _incoming), do: true
+  defp port_matches?(%{port: port}, %{port: port}), do: true
+  defp port_matches?(_, _), do: false
 
   def hash_key(raw_key) do
     :crypto.hash(:sha256, raw_key) |> Base.encode16(case: :lower)

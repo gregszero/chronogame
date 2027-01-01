@@ -58,18 +58,58 @@ defmodule Chronogame.Analytics do
   end
 
   def ingest_one(game, raw, batch_opt_out \\ false) do
-    server_now = DateTime.utc_now()
+    server_now = to_usec(DateTime.utc_now())
 
-    with {:ok, envelope} <- normalize_event(raw, server_now),
-         {:ok, envelope} <- apply_event_schema(game, envelope),
-         {:ok, status} <- claim_event_id(game.id, envelope.event_id, server_now) do
-      case status do
-        :duplicate ->
-          {:ok, :duplicate, envelope.event_id}
-
-        :claimed ->
-          persist_claimed(game, envelope, batch_opt_out, server_now)
+    try do
+      with {:ok, envelope} <- normalize_event(raw, server_now),
+           {:ok, envelope} <- apply_event_schema(game, envelope) do
+        persist_with_claim(game, envelope, batch_opt_out, server_now)
       end
+    rescue
+      exception ->
+        {:error,
+         %{
+           event_id: event_id_from_raw(raw),
+           reason: "ingest failed: #{Exception.message(exception)}"
+         }}
+    end
+  end
+
+  defp persist_with_claim(game, envelope, batch_opt_out, server_now) do
+    result =
+      Repo.transaction(fn ->
+        case claim_event_id(game.id, envelope.event_id, server_now) do
+          {:ok, :claimed} ->
+            persist_claimed(game, envelope, batch_opt_out, server_now)
+
+          {:ok, :duplicate} ->
+            recover_or_duplicate(game, envelope, batch_opt_out, server_now)
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+
+    case result do
+      {:ok, {:ok, status, event_id}} ->
+        {:ok, status, event_id}
+
+      {:ok, other} ->
+        other
+
+      {:error, reason} ->
+        {:error, %{event_id: envelope.event_id, reason: "ingest failed: #{inspect(reason)}"}}
+    end
+  end
+
+  defp recover_or_duplicate(game, envelope, batch_opt_out, server_now) do
+    lock_claim(game.id, envelope.event_id)
+
+    if event_stored?(game.id, envelope.event_id) do
+      {:ok, :duplicate, envelope.event_id}
+    else
+      # Production retries: a previous crash claimed the id without storing the row.
+      persist_claimed(game, envelope, batch_opt_out, server_now)
     end
   end
 
@@ -320,7 +360,7 @@ defmodule Chronogame.Analytics do
       app_version: envelope.app_version,
       device_tier: envelope.device_tier,
       locale: envelope.locale,
-      seen_at: envelope.time
+      seen_at: to_usec(envelope.time)
     }
 
     player_attrs =
@@ -344,12 +384,12 @@ defmodule Chronogame.Analytics do
         Players.touch_session(game.id, player_id, envelope.session_id, %{
           platform: envelope.platform,
           app_version: envelope.app_version,
-          seen_at: envelope.time
+          seen_at: to_usec(envelope.time)
         })
       end
 
       row = %{
-        time: envelope.time,
+        time: to_usec(envelope.time),
         game_id: dump_uuid(game.id),
         event_id: dump_uuid(envelope.event_id),
         name: envelope.name,
@@ -357,8 +397,8 @@ defmodule Chronogame.Analytics do
         player_id: dump_uuid(player_id),
         install_id: envelope.install_id,
         session_id: envelope.session_id,
-        client_timestamp: envelope.client_timestamp,
-        server_timestamp: server_now,
+        client_timestamp: envelope.client_timestamp && to_usec(envelope.client_timestamp),
+        server_timestamp: to_usec(server_now),
         app_version: envelope.app_version,
         content_version: envelope.content_version,
         platform: envelope.platform,
@@ -394,11 +434,32 @@ defmodule Chronogame.Analytics do
     RETURNING event_id
     """
 
-    case Repo.query(sql, [dump_uuid(game_id), dump_uuid(event_id), received_at]) do
+    case Repo.query(sql, [dump_uuid(game_id), dump_uuid(event_id), to_usec(received_at)]) do
       {:ok, %{num_rows: 1}} -> {:ok, :claimed}
       {:ok, %{num_rows: 0}} -> {:ok, :duplicate}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  defp lock_claim(game_id, event_id) do
+    Repo.query!(
+      """
+      SELECT event_id FROM ingested_event_ids
+      WHERE game_id = $1::uuid AND event_id = $2::uuid
+      FOR UPDATE
+      """,
+      [dump_uuid(game_id), dump_uuid(event_id)]
+    )
+  end
+
+  defp event_stored?(game_id, event_id) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT 1 FROM events WHERE game_id = $1::uuid AND event_id = $2::uuid LIMIT 1",
+        [dump_uuid(game_id), dump_uuid(event_id)]
+      )
+
+    rows != []
   end
 
   defp normalize_event(raw, server_now) when is_map(raw) do
@@ -406,7 +467,7 @@ defmodule Chronogame.Analytics do
     event_id = raw["event_id"]
     name = raw["name"]
     install_id = raw["install_id"] || raw["player_id"]
-    client_ts = parse_datetime(raw["timestamp"] || raw["client_timestamp"])
+    timestamp_raw = raw["timestamp"] || raw["client_timestamp"]
 
     cond do
       not valid_uuid?(event_id) ->
@@ -419,31 +480,41 @@ defmodule Chronogame.Analytics do
         {:error, %{event_id: event_id, reason: "missing player_id or install_id"}}
 
       true ->
-        time = choose_time(client_ts, server_now)
+        case parse_datetime(timestamp_raw) do
+          {:error, :invalid_timestamp} ->
+            {:error, %{event_id: event_id, reason: "invalid timestamp"}}
 
-        {:ok,
-         %{
-           event_id: normalize_uuid(event_id),
-           name: String.slice(name, 0, 120),
-           schema_version: parse_int(raw["schema_version"], 1),
-           player_id: blank_to_nil(raw["player_id"]),
-           install_id: to_string(install_id),
-           session_id: blank_to_nil(raw["session_id"]),
-           client_timestamp: client_ts,
-           time: time,
-           app_version: blank_to_nil(raw["app_version"]),
-           content_version: blank_to_nil(raw["content_version"]),
-           platform: blank_to_nil(raw["platform"]),
-           device_tier: blank_to_nil(raw["device_tier"]),
-           locale: blank_to_nil(raw["locale"]),
-           entitlements: map_or_empty(raw["entitlements"]),
-           payload: map_or_empty(raw["payload"]),
-           analytics_opt_out: truthy?(raw["analytics_opt_out"])
-         }}
+          {:ok, client_ts} ->
+            normalize_parsed_event(raw, event_id, name, install_id, client_ts, server_now)
+        end
     end
   end
 
   defp normalize_event(_, _), do: {:error, %{reason: "event must be an object"}}
+
+  defp normalize_parsed_event(raw, event_id, name, install_id, client_ts, server_now) do
+    time = choose_time(client_ts, server_now)
+
+    {:ok,
+     %{
+       event_id: normalize_uuid(event_id),
+       name: String.slice(name, 0, 120),
+       schema_version: parse_int(raw["schema_version"], 1),
+       player_id: blank_to_nil(raw["player_id"]),
+       install_id: to_string(install_id),
+       session_id: blank_to_nil(raw["session_id"]),
+       client_timestamp: client_ts,
+       time: time,
+       app_version: blank_to_nil(raw["app_version"]),
+       content_version: blank_to_nil(raw["content_version"]),
+       platform: blank_to_nil(raw["platform"]),
+       device_tier: blank_to_nil(raw["device_tier"]),
+       locale: blank_to_nil(raw["locale"]),
+       entitlements: map_or_empty(raw["entitlements"]),
+       payload: map_or_empty(raw["payload"]),
+       analytics_opt_out: truthy?(raw["analytics_opt_out"])
+     }}
+  end
 
   defp extract_events(%{"events" => events}) when is_list(events), do: events
   defp extract_events(%{events: events}) when is_list(events), do: events
@@ -591,25 +662,40 @@ defmodule Chronogame.Analytics do
     uuid
   end
 
-  defp parse_datetime(nil), do: nil
-  defp parse_datetime(%DateTime{} = dt), do: dt
+  defp parse_datetime(nil), do: {:ok, nil}
+  defp parse_datetime(""), do: {:error, :invalid_timestamp}
+  defp parse_datetime(%DateTime{} = dt), do: {:ok, to_usec(dt)}
 
   defp parse_datetime(value) when is_integer(value) do
-    DateTime.from_unix!(value)
+    {:ok, value |> DateTime.from_unix!() |> to_usec()}
+  rescue
+    _ -> {:error, :invalid_timestamp}
   end
 
   defp parse_datetime(value) when is_float(value) do
-    DateTime.from_unix!(trunc(value))
+    parse_datetime(trunc(value))
   end
 
   defp parse_datetime(value) when is_binary(value) do
-    case DateTime.from_iso8601(value) do
-      {:ok, dt, _} -> dt
-      _ -> nil
+    case DateTime.from_iso8601(String.trim(value)) do
+      {:ok, dt, _offset} -> {:ok, to_usec(dt)}
+      _ -> {:error, :invalid_timestamp}
     end
   end
 
-  defp parse_datetime(_), do: nil
+  defp parse_datetime(_), do: {:error, :invalid_timestamp}
+
+  defp to_usec(%DateTime{microsecond: {usec, _}} = dt) do
+    %{dt | microsecond: {usec, 6}}
+  end
+
+  defp to_usec(nil), do: nil
+
+  defp event_id_from_raw(raw) when is_map(raw) do
+    raw["event_id"] || raw[:event_id]
+  end
+
+  defp event_id_from_raw(_), do: nil
 
   defp choose_time(nil, server_now), do: server_now
 

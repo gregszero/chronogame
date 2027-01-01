@@ -44,6 +44,112 @@ defmodule Chronogame.EventIngestTest do
     assert count == 2
   end
 
+  test "accepts ISO8601 timestamps at second, milli, micro, and nano precision", %{
+    conn: conn,
+    key: key,
+    game: game
+  } do
+    timestamps = [
+      "2027-01-01T12:00:55Z",
+      "2027-01-01T12:00:40.651Z",
+      "2027-01-01T12:00:40.651000Z",
+      "2027-01-01T12:00:40.651123456Z",
+      "2027-01-01T13:00:55+01:00"
+    ]
+
+    events =
+      Enum.map(timestamps, fn timestamp ->
+        sample_event() |> Map.put("timestamp", timestamp)
+      end)
+
+    conn =
+      conn
+      |> put_req_header("authorization", "Bearer #{key}")
+      |> post(~p"/api/v1/events", %{events: events})
+
+    body = json_response(conn, 202)
+    assert body["accepted"] == 5
+    assert body["rejected"] == 0
+    assert Enum.all?(body["results"], &(&1["status"] == "accepted"))
+
+    %{rows: [[count]]} =
+      Repo.query!("SELECT COUNT(*) FROM events WHERE game_id = $1", [uuid(game.id)])
+
+    assert count == 5
+  end
+
+  test "invalid timestamps are rejected per event and do not consume the event id", %{
+    conn: conn,
+    key: key,
+    game: game
+  } do
+    event_id = Ecto.UUID.generate()
+    bad = sample_event() |> Map.put("event_id", event_id) |> Map.put("timestamp", "not-a-date")
+
+    rejected =
+      conn
+      |> put_req_header("authorization", "Bearer #{key}")
+      |> post(~p"/api/v1/events", %{events: [bad, sample_event()]})
+      |> json_response(202)
+
+    assert rejected["accepted"] == 1
+    assert rejected["rejected"] == 1
+    assert hd(rejected["results"])["status"] == "rejected"
+    assert hd(rejected["results"])["reason"] == "invalid timestamp"
+
+    retry =
+      sample_event()
+      |> Map.put("event_id", event_id)
+      |> Map.put("timestamp", "2027-01-01T12:00:55Z")
+
+    accepted =
+      build_conn()
+      |> put_req_header("authorization", "Bearer #{key}")
+      |> post(~p"/api/v1/events", %{events: [retry]})
+      |> json_response(202)
+
+    assert accepted["accepted"] == 1
+    assert hd(accepted["results"])["status"] == "accepted"
+
+    %{rows: [[count]]} =
+      Repo.query!(
+        "SELECT COUNT(*) FROM events WHERE game_id = $1 AND event_id = $2",
+        [uuid(game.id), uuid(event_id)]
+      )
+
+    assert count == 1
+  end
+
+  test "orphaned dedupe claims do not block a retry", %{conn: conn, key: key, game: game} do
+    event = sample_event() |> Map.put("timestamp", "2027-01-01T12:00:55Z")
+    {:ok, dumped_event} = Ecto.UUID.dump(event["event_id"])
+
+    Repo.query!(
+      """
+      INSERT INTO ingested_event_ids (game_id, event_id, received_at)
+      VALUES ($1::uuid, $2::uuid, $3)
+      """,
+      [uuid(game.id), dumped_event, DateTime.utc_now()]
+    )
+
+    conn =
+      conn
+      |> put_req_header("authorization", "Bearer #{key}")
+      |> post(~p"/api/v1/events", %{events: [event]})
+
+    body = json_response(conn, 202)
+    assert body["accepted"] == 1
+    assert hd(body["results"])["status"] == "accepted"
+
+    %{rows: [[count]]} =
+      Repo.query!(
+        "SELECT COUNT(*) FROM events WHERE game_id = $1 AND event_id = $2",
+        [uuid(game.id), dumped_event]
+      )
+
+    assert count == 1
+  end
+
   test "scopes events to the authenticated game", %{conn: conn, key: key} do
     {:ok, other} = Games.create_game(%{name: "Other", slug: "other-test", platforms: ["web"]})
     other_key = hd(other.api_keys).raw_key
