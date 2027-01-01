@@ -15,6 +15,14 @@ defmodule ChronogameWeb.Layouts do
   slot :inner_block, required: true
 
   def app(assigns) do
+    unread =
+      case Map.get(assigns, :current_game) do
+        %{id: game_id} -> Chronogame.Feedback.unread_count(game_id)
+        _ -> 0
+      end
+
+    assigns = assign(assigns, :feedback_unread, unread)
+
     ~H"""
     <div class="min-h-screen bg-[#070b16] text-slate-100">
       <div class="flex min-h-screen">
@@ -94,6 +102,7 @@ defmodule ChronogameWeb.Layouts do
               :if={@current_game}
               href={~p"/dashboard/games/#{@current_game.slug}/feedback"}
               label="Feedback"
+              badge={@feedback_unread}
             />
             <.nav_link
               :if={@current_game}
@@ -146,14 +155,22 @@ defmodule ChronogameWeb.Layouts do
 
   attr :href, :string, required: true
   attr :label, :string, required: true
+  attr :badge, :integer, default: 0
 
   defp nav_link(assigns) do
     ~H"""
     <.link
       navigate={@href}
-      class="block rounded-xl px-3 py-2 text-slate-300 hover:bg-white/5 hover:text-white transition"
+      class="flex items-center justify-between rounded-xl px-3 py-2 text-slate-300 hover:bg-white/5 hover:text-white transition"
     >
-      {@label}
+      <span>{@label}</span>
+      <span
+        :if={@badge > 0}
+        id="feedback-unread-count"
+        class="rounded-full bg-cyan-400 px-2 py-0.5 text-xs font-semibold text-slate-950"
+      >
+        {@badge}
+      </span>
     </.link>
     """
   end

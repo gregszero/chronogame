@@ -55,21 +55,25 @@ defmodule ChronogameWeb.DashboardLive.Session do
   @impl true
   def handle_params(params, _uri, socket) do
     if socket.assigns[:detail] do
-      seek_ms = parse_seq(params["seek"] || 0)
-      attempt = blank_to_nil(params["attempt"])
-      crash = blank_to_nil(params["crash"])
-
       socket =
-        socket
-        |> assign(:seek_ms, seek_ms)
-        |> assign(:attempt_filter, attempt)
-        |> assign(:highlight_crash, crash)
-        |> maybe_seek_cursor(seek_ms)
-        |> push_event("replay:seek", %{
-          t: seek_ms,
-          crash: crash,
-          markers: socket.assigns.crash_markers
-        })
+        if params["t"] not in [nil, ""] or params["at"] not in [nil, ""] do
+          maybe_seek(socket, params["t"], params["at"])
+        else
+          seek_ms = parse_seq(params["seek"] || 0)
+          attempt = blank_to_nil(params["attempt"])
+          crash = blank_to_nil(params["crash"])
+
+          socket
+          |> assign(:seek_ms, seek_ms)
+          |> assign(:attempt_filter, attempt)
+          |> assign(:highlight_crash, crash)
+          |> maybe_seek_cursor(seek_ms)
+          |> push_event("replay:seek", %{
+            t: seek_ms,
+            crash: crash,
+            markers: socket.assigns.crash_markers
+          })
+        end
 
       {:noreply, socket}
     else
@@ -246,7 +250,12 @@ defmodule ChronogameWeb.DashboardLive.Session do
             <h3 class="text-xs uppercase tracking-[0.2em] text-slate-500">Feedback</h3>
             <ul class="mt-2 space-y-1 text-sm">
               <li :for={entry <- @detail.summary.feedback} class="text-slate-300">
-                {entry.rating || "—"} · {entry.body || "No comment"}
+                <.link
+                  navigate={~p"/dashboard/games/#{@current_game.slug}/feedback/#{entry.id}"}
+                  class="text-cyan-300 hover:underline"
+                >
+                  {entry.kind || "feedback"} · {entry.rating || "—"} · {entry.body || "No comment"}
+                </.link>
               </li>
               <li :if={@detail.summary.feedback == []} class="text-slate-500">None</li>
             </ul>
@@ -270,7 +279,7 @@ defmodule ChronogameWeb.DashboardLive.Session do
         data-bounds={Jason.encode!(@replay.bounds || %{})}
         data-viewport={Jason.encode!(@replay.viewport || %{})}
         data-map-url={@replay_map && Maps.image_url(@replay_map)}
-        data-seek-ms={@seek_ms}
+        data-seek-ms={@seek_ms || 0}
         data-crash-markers={Jason.encode!(@crash_markers)}
         class="mt-4 grid gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 lg:grid-cols-[2fr_1fr]"
       >
@@ -551,6 +560,50 @@ defmodule ChronogameWeb.DashboardLive.Session do
   end
 
   defp maybe_seek_cursor(socket, _), do: socket
+
+  defp maybe_seek(socket, t, at) when t in [nil, ""] and at in [nil, ""], do: socket
+
+  defp maybe_seek(socket, t, at) do
+    seek_ms = parse_seq(t || 0)
+    events = socket.assigns.detail.events
+    target = parse_seek_at(at)
+
+    index =
+      if target do
+        events
+        |> Enum.with_index()
+        |> Enum.min_by(
+          fn {event, _idx} -> abs(DateTime.diff(event.time, target, :millisecond)) end,
+          fn -> {nil, 0} end
+        )
+        |> elem(1)
+      else
+        events
+        |> Enum.with_index()
+        |> Enum.reduce(0, fn {event, idx}, acc ->
+          if (event.offset_ms || 0) <= seek_ms, do: idx, else: acc
+        end)
+      end
+
+    socket
+    |> stop_playback()
+    |> assign(:cursor, index)
+    |> assign(:seek_ms, seek_ms)
+    |> push_event("replay:seek", %{
+      t: seek_ms,
+      markers: socket.assigns.crash_markers
+    })
+  end
+
+  defp parse_seek_at(nil), do: nil
+  defp parse_seek_at(""), do: nil
+
+  defp parse_seek_at(value) do
+    case DateTime.from_iso8601(value) do
+      {:ok, dt, _} -> dt
+      _ -> nil
+    end
+  end
 
   defp visible_groups(groups, nil), do: groups
   defp visible_groups(groups, ""), do: groups

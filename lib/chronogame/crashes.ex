@@ -190,6 +190,34 @@ defmodule Chronogame.Crashes do
     |> Repo.update()
   end
 
+  def create_manual_issue(game, attrs) when is_map(attrs) do
+    now = DateTime.utc_now()
+    fingerprint = attrs[:fingerprint] || attrs["fingerprint"]
+
+    case Repo.get_by(Issue, game_id: game.id, fingerprint: fingerprint) do
+      %Issue{} = issue ->
+        {:ok, issue}
+
+      nil ->
+        %Issue{}
+        |> Issue.changeset(%{
+          game_id: game.id,
+          fingerprint: fingerprint,
+          title: attrs[:title] || attrs["title"] || "Manual issue",
+          exception_type: attrs[:exception_type] || attrs["exception_type"],
+          culprit: attrs[:culprit] || attrs["culprit"],
+          status: "unresolved",
+          event_count: 0,
+          user_count: 0,
+          first_seen_at: now,
+          last_seen_at: now,
+          last_release: attrs[:last_release] || attrs["last_release"],
+          last_platform: attrs[:last_platform] || attrs["last_platform"]
+        })
+        |> Repo.insert()
+    end
+  end
+
   def stack_frames(payload) when is_map(payload) do
     values =
       cond do

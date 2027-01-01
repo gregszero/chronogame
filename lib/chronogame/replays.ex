@@ -41,6 +41,26 @@ defmodule Chronogame.Replays do
     )
   end
 
+  def session_has_replay?(game_id, session_id)
+      when is_binary(game_id) and is_binary(session_id) and session_id != "" do
+    Repo.exists?(from c in Chunk, where: c.game_id == ^game_id and c.session_id == ^session_id)
+  end
+
+  def session_has_replay?(_, _), do: false
+
+  def session_replay_started_at(game_id, session_id)
+      when is_binary(game_id) and is_binary(session_id) and session_id != "" do
+    Repo.one(
+      from c in Chunk,
+        where: c.game_id == ^game_id and c.session_id == ^session_id,
+        order_by: [asc: c.seq],
+        limit: 1,
+        select: c.started_at
+    )
+  end
+
+  def session_replay_started_at(_, _), do: nil
+
   def load_chunk_frames(%Chunk{} = chunk) do
     case Storage.get(chunk.storage_key) do
       {:ok, body} ->

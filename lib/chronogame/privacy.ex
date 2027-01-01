@@ -31,7 +31,7 @@ defmodule Chronogame.Privacy do
       delete_events_batched(game_id, player_id, player.install_id)
       Chronogame.Performance.delete_player_rows(game_id, player_id, player.install_id)
       delete_crash_data(game_id, player_id, player.install_id)
-      delete_feedback(game_id, player_id)
+      Chronogame.Feedback.delete_player_feedback(game_id, player_id, player.install_id)
       Chronogame.Replays.delete_player_replays(game_id, player_id, player.install_id)
       Chronogame.Heatmaps.delete_player_points(game_id, player_id, player.install_id)
       Chronogame.Experiments.delete_player_data(game_id, player.install_id)
@@ -101,23 +101,6 @@ defmodule Chronogame.Privacy do
     end
 
     :ok
-  end
-
-  defp delete_feedback(game_id, player_id) do
-    entries =
-      Repo.all(
-        from f in Chronogame.Feedback.Entry,
-          where: f.game_id == ^game_id and f.player_id == ^player_id
-      )
-
-    Enum.each(entries, fn entry ->
-      if entry.screenshot_key, do: Storage.delete(entry.screenshot_key)
-    end)
-
-    Repo.delete_all(
-      from f in Chronogame.Feedback.Entry,
-        where: f.game_id == ^game_id and f.player_id == ^player_id
-    )
   end
 
   defp delete_sessions(player_id) do

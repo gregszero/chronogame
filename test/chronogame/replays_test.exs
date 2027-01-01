@@ -136,6 +136,18 @@ defmodule Chronogame.ReplaysTest do
     }
   end
 
+  test "replay player draws map images north-up" do
+    js = File.read!("assets/js/replay_player.js")
+    docs = File.read!("docs/replays.md")
+
+    assert js =~ "this.ctx.translate(b.min_x, b.min_y)"
+    assert js =~ "this.ctx.scale(scale, scale)"
+    refute js =~ "scale(1, -1)"
+    refute js =~ "scale(scale, -scale)"
+    assert docs =~ "Image top = `min_y` (north), left = `min_x`"
+    assert docs =~ "image y = `(y - min_y) / (max_y - min_y) * height`"
+  end
+
   defp write_png do
     path =
       Path.join(System.tmp_dir!(), "chronogame-map-#{System.unique_integer([:positive])}.png")

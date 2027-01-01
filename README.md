@@ -177,6 +177,36 @@ Clients send 30–60s summaries, not per-frame rows, to `POST /api/v1/perf`. See
 
 ### Feedback
 
+```bash
+# Optional screenshot upload URL
+curl -X POST http://localhost:4000/api/v1/feedback/uploads \
+  -H "Authorization: Bearer $LOUPE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"filename":"shot.png","content_type":"image/png"}'
+
+# PUT the file to the returned URL, then:
+curl -X POST http://localhost:4000/api/v1/feedback \
+  -H "Authorization: Bearer $LOUPE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "install_id": "device-123",
+    "rating": 4,
+    "text": "Harbor case was great",
+    "app_version": "0.5.0",
+    "build": "42",
+    "screenshot_key": "feedback/loupe/....png",
+    "map_id": "harbor",
+    "session_id": "sess-9",
+    "attempt_id": "att-1",
+    "kind": "feedback",
+    "context": {"map": "harbor", "camera": "iso"}
+  }'
+```
+
+Feedback is stored even when the player has `analytics_opt_out` set. Analytics ingest still honors opt-out. Privacy deletion removes that player's feedback and screenshots.
+
+Optional client fields: `kind` (`feedback` default, `bug`, `idea`, `rating`), `session_id`, `attempt_id`, `map_id`, `platform`, `severity`, `steps`, `expected`, `actual`. If `map_id` is omitted, the server copies `map_id`, `map`, or `level` from `context`. Full Godot notes: [docs/feedback.md](docs/feedback.md). The upload response includes `max_bytes`. When S3 is unset, `PUT` the file to the returned local URL; files larger than the size cap get `413`.
+
 ### Sentry DSN
 
 ```
@@ -213,7 +243,7 @@ Set Sentry tags `chronogame.session_id` and, during a case, `chronogame.attempt_
 
 ### Feedback
 
-`POST /api/v1/feedback` stores a rating, text, optional `map_id`, and optional screenshot key. Feedback is kept even when the player has opted out of analytics. Screenshot uploads use `POST /api/v1/feedback/uploads`.
+`POST /api/v1/feedback` stores typed entries (`feedback`, `bug`, `idea`, `rating`) with optional session, attempt, map, and screenshot fields. Feedback is kept even when the player has opted out of analytics. Screenshot uploads use `POST /api/v1/feedback/uploads`. See [docs/feedback.md](docs/feedback.md).
 
 ### Replays
 

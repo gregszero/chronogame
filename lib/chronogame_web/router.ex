@@ -130,6 +130,8 @@ defmodule ChronogameWeb.Router do
            :show
 
       live "/dashboard/games/:game_slug/feedback", DashboardLive.Feedback, :index
+      live "/dashboard/games/:game_slug/feedback/insights", DashboardLive.Feedback, :insights
+      live "/dashboard/games/:game_slug/feedback/:id", DashboardLive.FeedbackEntry, :show
       live "/dashboard/games/:game_slug/maps", DashboardLive.Maps, :index
       live "/dashboard/games/:game_slug/maps/:map_id", DashboardLive.MapShow, :show
       live "/dashboard/games/:game_slug/experiments", DashboardLive.Experiments, :index
