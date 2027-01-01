@@ -11,6 +11,7 @@ defmodule Chronogame.MCP.Tools do
   alias Chronogame.Crashes
   alias Chronogame.Feedback
   alias Chronogame.Games
+  alias Chronogame.Players.Insights
   alias Chronogame.Repo
   alias Chronogame.Replays
   alias Chronogame.Sessions
@@ -280,22 +281,17 @@ defmodule Chronogame.MCP.Tools do
 
   defp dispatch(token, "players", args) do
     with {:ok, game} <- fetch_game(token, args) do
-      rows =
-        Repo.all(
-          from p in Chronogame.Players.Player,
-            where:
-              p.game_id == ^game.id and p.analytics_opt_out == false and is_nil(p.anonymized_at),
-            group_by: p.platform,
-            select: {p.platform, count(p.id)}
-        )
+      snapshot = Insights.snapshot(game.id, range: args["range"] || "7d")
 
       {:ok,
        %{
-         total: Enum.reduce(rows, 0, fn {_platform, count}, acc -> acc + count end),
-         platforms:
-           Enum.map(rows, fn {platform, count} ->
-             %{platform: platform || "unknown", count: count}
-           end)
+         total: snapshot.all_time,
+         range: snapshot.range,
+         range_total: snapshot.range_total,
+         new_players: snapshot.new_players,
+         returning_players: snapshot.returning_players,
+         platforms: snapshot.breakdowns.platform,
+         breakdowns: snapshot.breakdowns
        }}
     end
   end

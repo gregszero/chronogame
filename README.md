@@ -133,6 +133,11 @@ curl -X POST https://chronogame.example.com/api/v1/events \
       "app_version": "1.0.0",
       "content_version": "c3",
       "platform": "android",
+      "device_tier": "mid",
+      "device_model": "Pixel 8",
+      "device_type": "phone",
+      "os_name": "Android",
+      "os_version": "14",
       "payload": {"map": "harbor", "level": 1}
     }]
   }'
@@ -154,6 +159,17 @@ Timestamps may be ISO8601 with 0 to 9 fractional digits and `Z` or a numeric off
 ```
 
 `status` is `accepted`, `duplicate`, `opted_out`, or `rejected`. Ack the first three. Drop permanently rejected events.
+
+Optional device fields on each event:
+
+| Field | Example | Notes |
+| --- | --- | --- |
+| `device_model` | `Pixel 8` | Hardware model. Godot: `OS.get_model_name()` |
+| `device_type` | `phone` | `phone`, `tablet`, `desktop`, `browser`, … |
+| `os_name` | `Android` | Godot: `OS.get_name()` |
+| `os_version` | `14` | Godot: `OS.get_version()` |
+
+The Players dashboard keeps the latest known value per player. Crash envelopes can also fill these from Sentry `contexts.device` and `contexts.os`.
 
 ### Sentry DSN
 

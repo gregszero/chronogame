@@ -17,6 +17,10 @@ defmodule Chronogame.Analytics.Event do
     field :content_version, :string
     field :platform, :string
     field :device_tier, :string
+    field :device_model, :string
+    field :device_type, :string
+    field :os_name, :string
+    field :os_version, :string
     field :locale, :string
     field :entitlements, :map
     field :payload, :map

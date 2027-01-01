@@ -55,18 +55,15 @@ defmodule Seeds do
     players =
       for i <- 1..24 do
         install = "#{game.slug}-install-#{String.pad_leading(Integer.to_string(i), 3, "0")}"
-
-        first_seen =
-          DateTime.add(now, -Enum.random(0..12) * 86_400 - Enum.random(0..20_000), :second)
-
-        {install, first_seen}
+        profile = device_profile(i, platforms)
+        {install, profile}
       end
 
     events =
-      for day <- 0..10, _n <- 1..18 do
-        {install, _first} = Enum.random(players)
+      for day <- 6..0//-1, _n <- 1..18 do
+        {install, profile} = Enum.random(players)
         session = "#{install}-s#{Enum.random(1..4)}"
-        ts = DateTime.add(now, -day * 86_400 - Enum.random(0..80_000), :second)
+        ts = DateTime.add(now, -day * 86_400 - Enum.random(0..3_600), :second)
         name = Enum.random(event_names)
 
         %{
@@ -77,10 +74,14 @@ defmodule Seeds do
           "player_id" => install,
           "session_id" => session,
           "timestamp" => DateTime.to_iso8601(ts),
-          "app_version" => Enum.random(flavor.versions),
-          "content_version" => Enum.random(["c1", "c2", "c3"]),
-          "platform" => Enum.random(platforms),
-          "device_tier" => Enum.random(["low", "mid", "high"]),
+          "app_version" => version_for_day(flavor.versions, day),
+          "content_version" => profile.content_version,
+          "platform" => profile.platform,
+          "device_tier" => profile.device_tier,
+          "device_model" => profile.device_model,
+          "device_type" => profile.device_type,
+          "os_name" => profile.os_name,
+          "os_version" => profile.os_version,
           "locale" => Enum.random(["en-US", "pt-BR", "ja-JP", "de-DE"]),
           "entitlements" => %{"full_game" => Enum.random([true, false])},
           "payload" => seed_payload(name, flavor)
@@ -93,17 +94,43 @@ defmodule Seeds do
       {:ok, _} = Analytics.ingest_batch(game, %{"events" => batch})
     end)
 
-    for {install, _} <- Enum.take(players, 6) do
+    for {install, profile} <- Enum.take(players, 6) do
       {:ok, _} =
-        Crashes.ingest_event(game, crash_payload(game, install, flavor), [], %{})
+        Crashes.ingest_event(game, crash_payload(game, install, flavor, profile), [], %{})
     end
 
     # Repeat one crash so issue counts look real
-    {install, _} = hd(players)
-    payload = crash_payload(game, install, flavor)
+    {install, profile} = hd(players)
+    payload = crash_payload(game, install, flavor, profile)
 
     {:ok, _} =
       Crashes.ingest_event(game, Map.put(payload, "event_id", random_event_id()), [], %{})
+
+    # One opted-out install so the Players dashboard can show it is excluded.
+    {opt_install, opt_profile} = Enum.at(players, 23)
+
+    {:ok, _} =
+      Analytics.ingest_batch(game, %{
+        "events" => [
+          %{
+            "event_id" => Ecto.UUID.generate(),
+            "name" => hd(event_names),
+            "install_id" => opt_install,
+            "session_id" => "#{opt_install}-opt",
+            "timestamp" => DateTime.to_iso8601(now),
+            "app_version" => List.last(flavor.versions),
+            "content_version" => "c1",
+            "platform" => opt_profile.platform,
+            "device_tier" => opt_profile.device_tier,
+            "device_model" => opt_profile.device_model,
+            "os_name" => opt_profile.os_name,
+            "os_version" => opt_profile.os_version,
+            "payload" => %{"source" => "seed-opt-out"}
+          }
+        ]
+      })
+
+    {:ok, _} = Chronogame.Players.set_opt_out(game.id, opt_install, true)
 
     for i <- 1..8 do
       {install, _} = Enum.at(players, i)
@@ -113,7 +140,7 @@ defmodule Seeds do
           "install_id" => install,
           "rating" => Enum.random(2..5),
           "text" => Enum.random(flavor.feedback),
-          "app_version" => Enum.random(flavor.versions),
+          "app_version" => List.last(flavor.versions),
           "build" => "42",
           "context" => %{"map" => Enum.random(flavor.maps), "camera" => "iso"}
         })
@@ -175,11 +202,67 @@ defmodule Seeds do
     %{"map" => Enum.random(flavor.maps), "source" => "seed"}
   end
 
-  defp crash_payload(game, install, flavor) do
+  defp device_profile(i, platforms) do
+    platform = Enum.at(platforms, rem(i, length(platforms)))
+
+    {model, type, os_name, os_version, tier} =
+      case platform do
+        "android" ->
+          Enum.at(
+            [
+              {"Pixel 8", "phone", "Android", "14", "high"},
+              {"Pixel 6a", "phone", "Android", "13", "mid"},
+              {"Galaxy A15", "phone", "Android", "14", "low"}
+            ],
+            rem(i, 3)
+          )
+
+        "ios" ->
+          Enum.at(
+            [
+              {"iPhone 15", "phone", "iOS", "17.4", "high"},
+              {"iPhone 12", "phone", "iOS", "16.7", "mid"}
+            ],
+            rem(i, 2)
+          )
+
+        "windows" ->
+          {"Windows PC", "desktop", "Windows", "11", "high"}
+
+        "web" ->
+          {"Chrome", "browser", "Windows", "11", "mid"}
+
+        _ ->
+          {"Unknown device", "unknown", platform, "0", "mid"}
+      end
+
+    %{
+      platform: platform,
+      device_model: model,
+      device_type: type,
+      os_name: os_name,
+      os_version: os_version,
+      device_tier: tier,
+      content_version: Enum.at(["c1", "c2", "c3"], rem(i, 3))
+    }
+  end
+
+  defp version_for_day(versions, day) do
+    latest = List.last(versions)
+    oldest = hd(versions)
+
+    cond do
+      day <= 2 -> latest
+      day <= 6 -> Enum.at(versions, max(length(versions) - 2, 0))
+      true -> oldest
+    end
+  end
+
+  defp crash_payload(game, install, flavor, profile) do
     %{
       "event_id" => random_event_id(),
       "timestamp" => DateTime.to_iso8601(DateTime.utc_now()),
-      "platform" => Enum.random(game.platforms),
+      "platform" => profile.platform,
       "level" => "error",
       "release" => "#{game.slug}@#{Enum.random(flavor.versions)}",
       "environment" => "production",
@@ -215,7 +298,15 @@ defmodule Seeds do
           %{"category" => "ui", "message" => "opened journal", "level" => "info"}
         ]
       },
-      "contexts" => %{"session" => %{"id" => "#{install}-s1"}}
+      "contexts" => %{
+        "session" => %{"id" => "#{install}-s1"},
+        "device" => %{
+          "model" => profile.device_model,
+          "family" => profile.device_type,
+          "name" => profile.device_model
+        },
+        "os" => %{"name" => profile.os_name, "version" => profile.os_version}
+      }
     }
   end
 

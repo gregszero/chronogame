@@ -23,7 +23,9 @@ defmodule ChronogameWeb.DashboardLive.Player do
     {:noreply,
      socket
      |> put_flash(:info, "Deletion queued. Events and related rows will be removed.")
-     |> push_navigate(to: ~p"/dashboard/games/#{socket.assigns.current_game.slug}/players")}
+     |> push_navigate(
+       to: ~p"/dashboard/games/#{socket.assigns.current_game.slug}/players/directory"
+     )}
   end
 
   @impl true
@@ -49,6 +51,20 @@ defmodule ChronogameWeb.DashboardLive.Player do
             </div>
             <div>
               <dt class="text-slate-500">App version</dt><dd>{@player.app_version || "—"}</dd>
+            </div>
+            <div>
+              <dt class="text-slate-500">Content version</dt><dd>{@player.content_version || "—"}</dd>
+            </div>
+            <div>
+              <dt class="text-slate-500">Device</dt>
+              <dd>{@player.device_model || @player.device_type || "—"}</dd>
+            </div>
+            <div>
+              <dt class="text-slate-500">Device tier</dt><dd>{@player.device_tier || "—"}</dd>
+            </div>
+            <div>
+              <dt class="text-slate-500">OS</dt>
+              <dd>{os_label(@player)}</dd>
             </div>
             <div>
               <dt class="text-slate-500">First seen</dt><dd>{format_dt(@player.first_seen_at)}</dd>
@@ -107,5 +123,14 @@ defmodule ChronogameWeb.DashboardLive.Player do
       </section>
     </Layouts.app>
     """
+  end
+
+  defp os_label(player) do
+    case {player.os_name, player.os_version} do
+      {nil, nil} -> "—"
+      {name, nil} -> name
+      {nil, version} -> version
+      {name, version} -> "#{name} #{version}"
+    end
   end
 end
