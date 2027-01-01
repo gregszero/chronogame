@@ -309,54 +309,14 @@ defmodule Chronogame.ClientApiGapsTest do
     assert updated.strict_event_schema
   end
 
-  test "CORS wildcards match subdomains and any port, and reject unsafe patterns", %{
-    conn: conn,
-    key: key,
-    game: game
-  } do
-    {:ok, game} =
-      Games.update_game(game, %{
-        cors_origins: [
-          "https://*.game-files.crazygames.com",
-          "http://localhost:*"
-        ]
-      })
-
-    assert Games.origin_allowed?(game, "https://foo.game-files.crazygames.com")
-    assert Games.origin_allowed?(game, "https://a.b.game-files.crazygames.com")
-    assert Games.origin_allowed?(game, "http://localhost:4000")
-    assert Games.origin_allowed?(game, "http://localhost:5173")
-    refute Games.origin_allowed?(game, "https://game-files.crazygames.com")
-    refute Games.origin_allowed?(game, "https://evilgame-files.crazygames.com")
-    refute Games.origin_allowed?(game, "http://foo.game-files.crazygames.com")
-    refute Games.origin_allowed?(game, "https://localhost:4000")
-    refute Games.origin_allowed?(game, "http://127.0.0.1:4000")
-
-    allowed =
-      conn
-      |> put_req_header("authorization", "Bearer #{key}")
-      |> put_req_header("origin", "https://cdn.game-files.crazygames.com")
-      |> post(~p"/api/v1/events", %{events: [sample_event("cors-wild")]})
-
-    assert json_response(allowed, 202)["accepted"] == 1
-
-    assert get_resp_header(allowed, "access-control-allow-origin") == [
-             "https://cdn.game-files.crazygames.com"
-           ]
-
+  test "CORS settings reject wildcard origins", %{game: game} do
     {:error, changeset} =
-      Games.update_game(game, %{cors_origins: ["https://foo.*.crazygames.com"]})
+      Games.update_game(game, %{cors_origins: ["https://*.example.com"]})
 
     assert changeset.errors[:cors_origins]
 
-    {:error, changeset} = Games.update_game(game, %{cors_origins: ["https://*crazygames.com"]})
+    {:error, changeset} = Games.update_game(game, %{cors_origins: ["http://localhost:*"]})
     assert changeset.errors[:cors_origins]
-
-    {:ok, updated} =
-      Games.update_game(game, %{cors_origins: ["https://game-files.crazygames.com:*"]})
-
-    assert Games.origin_allowed?(updated, "https://game-files.crazygames.com:8443")
-    refute Games.origin_allowed?(updated, "http://game-files.crazygames.com:8443")
   end
 
   defp sample_event(install_id) do

@@ -116,8 +116,7 @@ defmodule ChronogameWeb.DashboardLive.GameSettings do
           </button>
         </.form>
         <p class="mt-2 text-xs text-slate-500">
-          Native clients that omit Origin keep working. Browser builds such as CrazyGames must list their origins here.
-          Wildcards: `https://*.game-files.crazygames.com` matches subdomains only, and `http://localhost:*` matches any port.
+          Native clients that omit Origin keep working. List exact browser origins here; wildcards are not supported.
         </p>
       </section>
 

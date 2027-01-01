@@ -71,7 +71,7 @@ If the S3 vars are empty, files are stored on local disk. In production that dir
 
 Game clients authenticate with a per-game API key. Never put a server secret in a client.
 
-Browser clients must send an `Origin` that is on the game's CORS allowlist (dashboard → game settings). Native clients that omit `Origin` keep working. The API no longer responds with `Access-Control-Allow-Origin: *`. Allowlist entries may use a leading subdomain wildcard (`https://*.game-files.crazygames.com`) or any-port suffix (`http://localhost:*`). A subdomain wildcard matches one or more labels, requires the same scheme, and does not match the bare parent domain.
+Browser clients must send an `Origin` that is on the game's CORS allowlist (dashboard → game settings). Native clients that omit `Origin` keep working. The API no longer responds with `Access-Control-Allow-Origin: *`. Allowlist entries must be exact origins; wildcards are rejected.
 
 ### SDK config
 
