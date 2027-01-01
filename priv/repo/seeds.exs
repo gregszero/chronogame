@@ -422,18 +422,43 @@ defmodule Seeds do
 
     {:ok, _} = Chronogame.Players.set_opt_out(game.id, opt_install, true)
 
+    kinds = [
+      %{"kind" => "feedback"},
+      %{
+        "kind" => "bug",
+        "severity" => "high",
+        "steps" => "Open the map, rotate the camera",
+        "expected" => "Camera stays stable",
+        "actual" => "Scene hitch then crash"
+      },
+      %{"kind" => "idea"},
+      %{"kind" => "rating", "rating" => 5}
+    ]
+
     for i <- 1..8 do
       {install, _} = Enum.at(players, i)
+      extra = Enum.at(kinds, rem(i, length(kinds)))
+      session = "#{install}-s1"
 
       {:ok, _} =
-        Feedback.create(game, %{
-          "install_id" => install,
-          "rating" => Enum.random(2..5),
-          "text" => Enum.random(flavor.feedback),
-          "app_version" => List.last(flavor.versions),
-          "build" => "42",
-          "context" => %{"map" => Enum.random(flavor.maps), "camera" => "iso"}
-        })
+        Feedback.create(
+          game,
+          Map.merge(
+            %{
+              "install_id" => install,
+              "rating" => extra["rating"] || Enum.random(2..5),
+              "text" =>
+                if(extra["kind"] == "rating", do: nil, else: Enum.random(flavor.feedback)),
+              "app_version" => Enum.random(flavor.versions),
+              "build" => "42",
+              "platform" => Enum.random(platforms),
+              "session_id" => session,
+              "attempt_id" => "att-#{i}",
+              "context" => %{"map" => Enum.random(flavor.maps), "camera" => "iso"}
+            },
+            extra
+          )
+        )
     end
   end
 

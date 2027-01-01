@@ -54,6 +54,34 @@ defmodule ChronogameWeb.DashboardLive.Overview do
         <.bar_chart title="Daily active players" series={@dau_series} />
       </div>
 
+      <section
+        id="feedback-overview-counts"
+        class="mt-6 rounded-2xl border border-white/10 bg-white/5 p-4"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-sm font-semibold">Feedback inbox</h2>
+          <.link
+            :if={@current_game}
+            navigate={~p"/dashboard/games/#{@current_game.slug}/feedback"}
+            class="text-xs text-cyan-300"
+          >
+            Open inbox
+          </.link>
+        </div>
+        <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div :for={row <- @feedback_counts} class="rounded-xl border border-white/10 p-3">
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">{row.kind}</p>
+            <p class="mt-1 text-2xl font-semibold">{row.total}</p>
+            <ul class="mt-2 space-y-1 text-xs text-slate-400">
+              <li :for={status_row <- row.statuses} class="flex justify-between">
+                <span>{String.replace(status_row.status, "_", " ")}</span>
+                <span>{status_row.count}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <div class="mt-6 grid gap-4 xl:grid-cols-3">
         <section class="rounded-2xl border border-white/10 bg-white/5 p-4">
           <h2 class="text-sm font-semibold">Top events</h2>
@@ -85,10 +113,17 @@ defmodule ChronogameWeb.DashboardLive.Overview do
           <h2 class="text-sm font-semibold">Latest feedback</h2>
           <ul class="mt-3 space-y-2 text-sm">
             <li :for={entry <- @feedback} class="rounded-lg px-2 py-1">
-              <p class="text-slate-100">{entry.body || "No comment"}</p>
-              <p class="text-xs text-slate-500">
-                {entry.game && entry.game.name} · rating {entry.rating || "—"}
-              </p>
+              <.link
+                :if={entry.game}
+                navigate={~p"/dashboard/games/#{entry.game.slug}/feedback/#{entry.id}"}
+                class="block hover:bg-white/5"
+              >
+                <p class="text-slate-100">{entry.body || "No comment"}</p>
+                <p class="text-xs text-slate-500">
+                  {entry.game.name} · {entry.kind || "feedback"} · {entry.status || "new"} · rating {entry.rating ||
+                    "—"}
+                </p>
+              </.link>
             </li>
           </ul>
         </section>
@@ -117,7 +152,25 @@ defmodule ChronogameWeb.DashboardLive.Overview do
       dau_series: Analytics.dau_series(game_id),
       top_events: Analytics.top_events(game_id),
       issues: Crashes.list_recent_issues(game_id),
-      feedback: Feedback.list_recent(game_id)
+      feedback: Feedback.list_recent(game_id),
+      feedback_counts: feedback_count_rows(game_id)
     )
+  end
+
+  defp feedback_count_rows(game_id) do
+    counts = Feedback.counts_by_kind_status(game_id)
+
+    Enum.map(Feedback.kinds(), fn kind ->
+      data = counts[kind]
+
+      %{
+        kind: kind,
+        total: data.total,
+        statuses:
+          Enum.map(Feedback.statuses_for(kind), fn status ->
+            %{status: status, count: data.statuses[status]}
+          end)
+      }
+    end)
   end
 end

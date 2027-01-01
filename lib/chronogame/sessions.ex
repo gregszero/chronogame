@@ -238,19 +238,36 @@ defmodule Chronogame.Sessions do
   end
 
   defp session_feedback(game_id, session) do
-    if session.player_id do
-      finish = DateTime.add(session.last_event_at, 30, :minute)
+    finish = DateTime.add(session.last_event_at || session.started_at, 30, :minute)
 
-      Repo.all(
-        from f in Entry,
-          where:
-            f.game_id == ^game_id and f.player_id == ^session.player_id and
-              f.inserted_at >= ^session.started_at and f.inserted_at <= ^finish,
-          order_by: [desc: f.inserted_at]
-      )
-    else
-      []
-    end
+    query =
+      from f in Entry,
+        where: f.game_id == ^game_id,
+        order_by: [desc: f.inserted_at]
+
+    query =
+      cond do
+        is_binary(session.session_id) and session.player_id ->
+          from f in query,
+            where:
+              f.session_id == ^session.session_id or
+                (f.player_id == ^session.player_id and f.inserted_at >= ^session.started_at and
+                   f.inserted_at <= ^finish)
+
+        is_binary(session.session_id) ->
+          from f in query, where: f.session_id == ^session.session_id
+
+        session.player_id ->
+          from f in query,
+            where:
+              f.player_id == ^session.player_id and f.inserted_at >= ^session.started_at and
+                f.inserted_at <= ^finish
+
+        true ->
+          from f in query, where: false
+      end
+
+    Repo.all(query)
   end
 
   defp maps_for_sessions(_game_id, []), do: %{}

@@ -252,16 +252,24 @@ defmodule Chronogame.MCP.Tools do
     with {:ok, game} <- fetch_game(token, args) do
       entries =
         game.id
-        |> Feedback.list(limit: clamp_limit(args["limit"]), map_id: args["map_id"])
+        |> Feedback.list(
+          limit: clamp_limit(args["limit"]),
+          map_id: args["map_id"],
+          kind: args["kind"],
+          status: args["status"]
+        )
         |> Enum.filter(fn entry ->
           rating_ok?(entry.rating, args["rating"]) and not hidden_player?(entry.player)
         end)
         |> Enum.map(fn entry ->
           %{
             id: entry.id,
+            kind: entry.kind,
+            status: entry.status,
             rating: entry.rating,
             body: entry.body,
             map_id: entry.map_id,
+            session_id: entry.session_id,
             player_id: entry.player_id,
             inserted_at: entry.inserted_at
           }
@@ -517,7 +525,7 @@ defmodule Chronogame.MCP.Tools do
   defp description("get_heatmap_summary"), do: "Heatmap totals for one map"
   defp description("list_issues"), do: "List crash issues"
   defp description("get_issue"), do: "Crash issue detail"
-  defp description("list_feedback"), do: "List feedback with map and rating filters"
+  defp description("list_feedback"), do: "List feedback with kind, status, map, and rating filters"
   defp description("funnel"), do: "Ordered event funnel with conversion"
   defp description("retention"), do: "D1, D7, and D30 retention"
   defp description("players"), do: "Player counts by platform"
