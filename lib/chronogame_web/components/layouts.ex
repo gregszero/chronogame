@@ -94,6 +94,10 @@ defmodule ChronogameWeb.Layouts do
             <p :if={@current_scope && @current_scope.admin}>{@current_scope.admin.email}</p>
             <.link href={~p"/admins/settings"} class="mt-2 block text-slate-300 hover:text-white">Account</.link>
             <.link
+              navigate={~p"/admins/settings/mcp"}
+              class="mt-1 block text-slate-300 hover:text-white"
+            >MCP tokens</.link>
+            <.link
               href={~p"/admins/log-out"}
               method="delete"
               class="mt-1 block text-slate-300 hover:text-white"

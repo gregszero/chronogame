@@ -1,258 +1,249 @@
 # chronogame
 
-Personal game backend, analytics, crash ingest, and admin dashboard for Gregory Mendes's games. Loupe is first; supercreep and Micro Life can be added as more `games` rows. This repo is the backend and dashboard only — no game client integration yet.
+Self-hosted game analytics, crash reporting, feedback, sessions, and visual replays. Point a Sentry-compatible SDK at your own server, send gameplay events with a per-game API key, and inspect the results in a Phoenix LiveView dashboard.
 
-## Stack
+chronogame is built on Elixir, Phoenix LiveView, PostgreSQL, and TimescaleDB.
 
-- Elixir / Phoenix LiveView (no separate SPA)
-- PostgreSQL + TimescaleDB
-- Oban for background jobs
-- Phoenix PubSub, Channels, Presence, LiveDashboard, Telemetry
-- AWS S3 via ExAws (presigned URLs). Local disk is used when `AWS_S3_BUCKET` is unset, including production (`/app/uploads`).
-- Production deploys with Kamal from GitHub Actions
+## What it does
 
-## Setup
+- Ingest gameplay events in batches, idempotent on `event_id`
+- Accept crash envelopes from official Sentry SDKs and group them into issues
+- Collect player feedback, including optional screenshots
+- Track anonymous players and sessions
+- Replay a session on a map image from recorded camera, tap, hint, and find frames
+- Show live events, payload breakdowns, and retention in an admin dashboard
+- Expose a read-only MCP endpoint so an assistant can query the same data
 
-Requirements: Elixir 1.17+, PostgreSQL 16 with TimescaleDB, or Docker.
+## Screenshots
+
+These images are from local seeded demo data, not real players.
+
+![Overview](docs/images/overview.png)
+
+![Live events](docs/images/live-events.png)
+
+![Session replay](docs/images/session-replay.png)
+
+![Event explorer](docs/images/event-explorer.png)
+
+## 5-minute local quickstart
+
+Requirements: Docker, or Elixir 1.17+ with PostgreSQL 16 and TimescaleDB.
 
 ```bash
-# Option A: Docker
 docker compose up -d
-
-# Option B: local Postgres with TimescaleDB loaded
-# shared_preload_libraries = 'timescaledb'
-# CREATE EXTENSION timescaledb;
-
 mix setup
 mix phx.server
 ```
 
-`mix setup` creates the database, runs migrations, and seeds:
+`mix setup` creates the database, runs migrations, and seeds a local admin plus demo games and events.
 
-- Admin: `admin@chronogame.local` / `chronogame-admin-pass`
-- Games: `loupe`, `supercreep`
-- Demo players, events, crashes, and feedback
+Open [http://localhost:4000](http://localhost:4000) and sign in with the seeded local admin from `priv/repo/seeds.exs`. Change that password before sharing the machine.
 
-Open [http://localhost:4000](http://localhost:4000) and sign in.
-
-To show live dashboard updates:
+To generate live demo traffic:
 
 ```bash
 mix chronogame.simulate
 ```
 
-Create another admin:
+There is no public sign-up. Create another admin with:
 
 ```bash
 mix chronogame.create_admin ops@example.com 'a-long-password-here'
 ```
 
-There is no public sign-up.
+## Self-hosting
 
-## Environment variables
+### Plain Docker
+
+Build the release image from the included `Dockerfile`, run TimescaleDB, and start the app with the environment variables below. Mount a volume at `/app/uploads` if you are not using S3.
+
+```bash
+docker build -t chronogame .
+docker run --rm -p 4000:4000 \
+  -e PHX_SERVER=true \
+  -e PHX_HOST=chronogame.example.com \
+  -e SECRET_KEY_BASE=... \
+  -e DATABASE_URL=ecto://chronogame:...@db/chronogame \
+  -e ADMIN_EMAIL=... \
+  -e ADMIN_PASSWORD=... \
+  -v chronogame_uploads:/app/uploads \
+  chronogame
+```
+
+### Kamal
+
+Copy [`config/deploy.example.yml`](config/deploy.example.yml) to your own deploy config and replace the placeholder host, registry, and secrets. [`config/deploy.yml`](config/deploy.yml) is the maintainer's deployment and is not a template.
+
+On boot the release runs migrations, including `CREATE EXTENSION timescaledb`, and creates the first admin if none exists.
+
+### Environment variables
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Production Postgres URL |
-| `SECRET_KEY_BASE` | Phoenix cookie/session secret |
+| `DATABASE_URL` | Postgres URL |
+| `SECRET_KEY_BASE` | Phoenix cookie and session secret |
 | `PHX_HOST` | Public hostname |
-| `PORT` | HTTP port (default 4000) |
-| `S3_BUCKET` / `AWS_S3_BUCKET` | S3 bucket for screenshots and large crash attachments |
+| `PORT` | HTTP port, default 4000 |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on boot if the admins table is empty |
+| `S3_BUCKET` / `AWS_S3_BUCKET` | Optional bucket for screenshots, crash attachments, maps, and replays |
 | `AWS_REGION` | S3 region |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | S3 credentials |
-| `LOCAL_UPLOAD_ROOT` | Local upload directory when S3 is unset (production default `/app/uploads`) |
-| `MAX_UPLOAD_BYTES` | Screenshot/attachment size cap (default 5242880) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First production admin, created on boot if none exists |
-| `CHRONOGAME_ADMIN_EMAIL` / `CHRONOGAME_ADMIN_PASSWORD` | Optional local seed admin override |
+| `LOCAL_UPLOAD_ROOT` | Local file directory when S3 is unset. Production default `/app/uploads` |
+| `MAX_UPLOAD_BYTES` | Screenshot and attachment size cap |
 
-If the S3 vars are empty, files are stored on local disk. In production that directory is the `chronogame_uploads` volume mounted at `/app/uploads`. Dashboard screenshot links require an admin session.
+If S3 is unset, files stay on local disk. Dashboard file links require an admin session.
 
-## API
+## Create a game
 
-Game clients authenticate with a per-game API key. Never put a server secret in a client.
+1. Sign in to the dashboard.
+2. Open **Manage games** and create a game.
+3. Copy the API key immediately. It is shown once.
+4. Open the game settings page for the Sentry DSN, CORS origins, and event schemas.
 
-Browser clients must send an `Origin` that is on the game's CORS allowlist (dashboard → game settings). Native clients that omit `Origin` keep working. The API no longer responds with `Access-Control-Allow-Origin: *`. Allowlist entries must be exact origins; wildcards are rejected.
+Clients can also fetch the DSN and endpoint list from `GET /api/v1/config` with the game API key.
 
-### SDK config
+## SDK integration
 
-```bash
-curl http://localhost:4000/api/v1/config \
-  -H "Authorization: Bearer $LOUPE_API_KEY"
-```
+Game clients authenticate with the per-game API key. Do not put a server secret in a client.
 
-Returns the game slug, platforms, Sentry DSN, schema strict flag, CORS origins, and endpoint paths so the client does not need a hand-copied DSN.
+Browser builds must send an `Origin` that is on the game's CORS allowlist. Native clients that omit `Origin` keep working.
 
-### Ingest events
+### Events
 
 ```bash
-curl -X POST http://localhost:4000/api/v1/events \
-  -H "Authorization: Bearer $LOUPE_API_KEY" \
+curl -X POST https://chronogame.example.com/api/v1/events \
+  -H "Authorization: Bearer $GAME_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "events": [{
       "event_id": "550e8400-e29b-41d4-a716-446655440000",
-      "name": "clue_found",
+      "name": "level_started",
       "schema_version": 1,
       "install_id": "device-123",
       "session_id": "sess-9",
-      "timestamp": "2026-12-31T20:00:00Z",
-      "app_version": "0.5.0",
+      "timestamp": "2027-01-01T12:00:55Z",
+      "app_version": "1.0.0",
       "content_version": "c3",
       "platform": "android",
-      "device_tier": "mid",
-      "locale": "en-US",
-      "entitlements": {"full_game": true},
-      "payload": {"map": "harbor", "clue": "lantern"}
+      "payload": {"map": "harbor", "level": 1}
     }]
   }'
 ```
 
-Batches are idempotent on `event_id`. Timestamps may be ISO8601 with 0–9 fractional digits and either `Z` or a numeric offset; they are stored as UTC microseconds. An invalid timestamp is a per-event `rejected` result and does not consume the event id. If a previous crash claimed an id without storing the event, a retry stores it instead of returning `duplicate`. The response stays `202` and still includes summary counts (`accepted`, `duplicates`, `opted_out`, `errors`) plus `rejected` and a per-index `results` array:
+Timestamps may be ISO8601 with 0 to 9 fractional digits and `Z` or a numeric offset. The batch response is HTTP 202:
 
 ```json
 {
   "accepted": 1,
   "duplicates": 0,
   "opted_out": 0,
-  "rejected": 1,
-  "errors": [{"index": 1, "event_id": "…", "reason": "missing name"}],
+  "rejected": 0,
+  "errors": [],
   "results": [
-    {"index": 0, "event_id": "550e8400-e29b-41d4-a716-446655440000", "status": "accepted"},
-    {"index": 1, "event_id": "…", "status": "rejected", "reason": "missing name"}
+    {"index": 0, "event_id": "550e8400-e29b-41d4-a716-446655440000", "status": "accepted"}
   ]
 }
 ```
 
-`status` is one of `accepted`, `duplicate`, `opted_out`, or `rejected`. Clients should ack `accepted`, `duplicate`, and `opted_out`, and drop permanently `rejected` events.
+`status` is `accepted`, `duplicate`, `opted_out`, or `rejected`. Ack the first three. Drop permanently rejected events.
 
-Optional per-game event schemas live in game settings. Unknown names are stored and flagged `unknown` in the dashboard unless **strict** mode is on, in which case they are rejected. Known events missing required payload props are rejected.
-
-Raw events go to a Timescale hypertable and are never dropped. Chunks older than one month are compressed.
-
-### Feedback
-
-```bash
-# Optional screenshot upload URL
-curl -X POST http://localhost:4000/api/v1/feedback/uploads \
-  -H "Authorization: Bearer $LOUPE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"filename":"shot.png","content_type":"image/png"}'
-
-# PUT the file to the returned URL, then:
-curl -X POST http://localhost:4000/api/v1/feedback \
-  -H "Authorization: Bearer $LOUPE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "install_id": "device-123",
-    "rating": 4,
-    "text": "Harbor case was great",
-    "app_version": "0.5.0",
-    "build": "42",
-    "screenshot_key": "feedback/loupe/....png",
-    "map_id": "harbor",
-    "context": {"map": "harbor", "camera": "iso"}
-  }'
-```
-
-Feedback is stored even when the player has `analytics_opt_out` set. Analytics ingest still honors opt-out.
-
-`map_id` is optional. If it is omitted, the server copies `map_id`, `map`, or `level` from `context`. The upload response includes `max_bytes`. When S3 is unset, `PUT` the file to the returned local URL; files larger than the size cap get `413`.
-
-### Privacy
-
-```bash
-curl -X POST http://localhost:4000/api/v1/privacy/opt-out \
-  -H "Authorization: Bearer $LOUPE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"install_id":"device-123","analytics_opt_out":true}'
-
-curl -X POST http://localhost:4000/api/v1/privacy/delete \
-  -H "Authorization: Bearer $LOUPE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"install_id":"device-123"}'
-```
-
-Deletion is an Oban job. Event rows are removed in daily batches so compressed Timescale chunks stay manageable.
-
-## Point a Sentry SDK at chronogame
-
-Each game has a Sentry project id and public key. Clients should read the DSN from `GET /api/v1/config`. The dashboard game settings page also shows it:
+### Sentry DSN
 
 ```
-https://<sentry_public_key>@<host>/<sentry_project_id>
+https://<sentry_public_key>@chronogame.example.com/<project_id>
 ```
 
-In the official Godot Sentry SDK:
+Godot:
 
 ```
 [sentry]
 dsn = "https://<sentry_public_key>@chronogame.example.com/<project_id>"
 ```
 
-The SDK will POST envelopes to `/api/<project_id>/envelope/`. Auth is the DSN public key (`X-Sentry-Auth` or `?sentry_key=`). Uncompressed bodies and `Content-Encoding: gzip` or `deflate` are supported. Empty envelopes return 400. The legacy `/store/` endpoint is also implemented.
+Unity:
 
-Native symbolication and minidumps are **not** in v1. See [docs/symbolication.md](docs/symbolication.md).
+```csharp
+SentrySdk.Init(options =>
+{
+    options.Dsn = "https://<sentry_public_key>@chronogame.example.com/<project_id>";
+});
+```
+
+JavaScript:
+
+```js
+Sentry.init({
+  dsn: "https://<sentry_public_key>@chronogame.example.com/<project_id>",
+});
+```
+
+The SDK posts to `/api/<project_id>/envelope/`. Uncompressed bodies and gzip or deflate are accepted. Native symbolication is not in v1. See [docs/symbolication.md](docs/symbolication.md).
+
+### Feedback
+
+`POST /api/v1/feedback` stores a rating, text, optional `map_id`, and optional screenshot key. Feedback is kept even when the player has opted out of analytics. Screenshot uploads use `POST /api/v1/feedback/uploads`.
+
+### Replays
+
+See [docs/replays.md](docs/replays.md) for chunk ingest, map image upload, and playback coordinates.
+
+## Event schema registry
+
+Each game can list known event names and optional required payload properties in game settings. Unknown events are stored and flagged in the dashboard unless **strict** mode is on, in which case they are rejected. Known events missing required properties are rejected.
+
+## Privacy
+
+- `POST /api/v1/privacy/opt-out` stops analytics and replay storage for that install. Feedback is still accepted because it is an explicit player action.
+- `POST /api/v1/privacy/delete` queues deletion of that player's events, crashes, feedback, sessions, and replays, then anonymizes the player row.
+- Raw events are kept and compressed after one month. There is no automatic drop of analytics history.
+- Operators are responsible for player consent, a privacy notice, retention choices, and responding to access or deletion requests under LGPD, GDPR, or other applicable law. chronogame provides the opt-out and deletion endpoints; it does not collect consent for you.
 
 ## Architecture
 
-- `games` scopes every player, event, crash, and feedback row.
-- Clients send analytics to `/api/v1/events` with a rotatable API key.
-- Players are anonymous and upserted from `install_id`.
-- Events land in the `events` hypertable. Continuous aggregates power hourly/daily counts, DAU/WAU/MAU, sessions, and top event names.
-- Crash envelopes are grouped into issues by SDK fingerprint or exception type + top in-app frames. New and regressed issues broadcast over PubSub.
-- Attachments larger than a few KB go to S3, or to local disk (`/app/uploads` in production) when S3 is unset.
-- The LiveView dashboard is admin-only. Live events show a payload summary and expand to pretty JSON; Event explorer groups a payload property such as `hint_used` by `map`, then by `target`. Session pages list a playthrough timeline and a canvas replay. Replay ingest is documented in [docs/replays.md](docs/replays.md). LiveDashboard and Oban Web sit behind the same session.
-- Later phases, not built yet: cloud saves, purchase ledger, hint ledger, remote config, map packs, leaderboards, gameplay replays.
-
-## Production deploy
-
-Every push to `main` runs `.github/workflows/deploy.yml`: tests against TimescaleDB, then `kamal deploy` to `root@31.97.252.19`. The same workflow can be started with **workflow_dispatch**.
-
-chronogame shares the existing kamal-proxy with Clickbox. The workflow never reboots that proxy, never runs `kamal prune` beyond this service, and never runs `docker system prune`.
-
-### DNS
-
-Add a Cloudflare A record:
-
-```
-chronogame.lumus.gg  A  31.97.252.19
+```mermaid
+flowchart LR
+  Client[Game client] -->|API key| Events["/api/v1/events"]
+  Client -->|Sentry DSN| Crashes["/api/project/envelope"]
+  Client -->|API key| Feedback["/api/v1/feedback"]
+  Client -->|API key| Replays["/api/v1/replays/chunks"]
+  Events --> Timescale[(TimescaleDB events)]
+  Crashes --> Postgres[(PostgreSQL)]
+  Feedback --> Postgres
+  Replays --> Files[S3 or local uploads]
+  Dashboard[LiveView dashboard] --> Timescale
+  Dashboard --> Postgres
+  MCP["/mcp read-only"] --> Timescale
+  MCP --> Postgres
 ```
 
-Leave the record DNS-only or proxied. If it is proxied, set Cloudflare SSL to **Full**. Until the record exists, the workflow smoke check warns and continues.
+## API reference
 
-### GitHub Actions secrets
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/config` | Game config and Sentry DSN |
+| `POST /api/v1/events` | Event batches |
+| `POST /api/v1/feedback` | Player feedback |
+| `POST /api/v1/feedback/uploads` | Screenshot upload URL |
+| `POST /api/v1/privacy/opt-out` | Analytics opt-out |
+| `POST /api/v1/privacy/delete` | Player deletion |
+| `POST /api/v1/replays/chunks` | Replay frames |
+| `PUT /api/v1/maps/:map_id` | Versioned map image |
+| `POST /api/:project_id/envelope` | Sentry envelope |
+| `POST /mcp` | Read-only MCP |
 
-Already expected on `gregszero/chronogame`:
+MCP connection notes are in [docs/mcp.md](docs/mcp.md).
 
-- `SSH_PRIVATE_KEY` — ed25519 deploy key whose public half is on the server
-- `SECRET_KEY_BASE`
-- `POSTGRES_PASSWORD`
+## Roadmap
 
-Gregory still needs to add:
+- Cloud saves
+- Purchase and hint ledgers
+- Remote config
+- Leaderboards
 
-- `ADMIN_EMAIL`
-- `ADMIN_PASSWORD`
+## Contributing
 
-Optional later:
-
-- `AWS_ACCESS_KEY_ID`
-- `AWS_SECRET_ACCESS_KEY`
-- `AWS_REGION`
-- `S3_BUCKET`
-
-The workflow sets `KAMAL_REGISTRY_PASSWORD` to `GITHUB_TOKEN` (`packages: write`). `.kamal/secrets` reads every Kamal secret from the environment; empty optional values are fine.
-
-On boot the release builds `DATABASE_URL` from `POSTGRES_PASSWORD` and host `chronogame-db`, runs migrations (including `CREATE EXTENSION timescaledb`), and creates the first admin if the admins table is empty. The password is never logged.
-
-### Useful Kamal commands
-
-```bash
-kamal app logs -f
-kamal app exec --interactive --reuse "bin/chronogame remote"
-kamal accessory details db
-```
-
-Do not run `kamal proxy reboot`, `kamal accessory reboot db`, or any prune that would touch Clickbox.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [LICENSE](LICENSE).
 
 ## Tests
 

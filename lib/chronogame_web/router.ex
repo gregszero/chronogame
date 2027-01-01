@@ -48,6 +48,7 @@ defmodule ChronogameWeb.Router do
     pipe_through :api
     get "/health", HealthController, :show
     get "/up", HealthController, :show
+    post "/mcp", MCPController, :handle
   end
 
   scope "/api/v1", ChronogameWeb.Api do
@@ -121,6 +122,7 @@ defmodule ChronogameWeb.Router do
       live "/dashboard/games/:game_slug/settings", DashboardLive.GameSettings, :show
 
       live "/admins/settings", AdminLive.Settings, :edit
+      live "/admins/settings/mcp", AdminLive.MCPTokens, :index
       live "/admins/settings/confirm-email/:token", AdminLive.Settings, :confirm_email
     end
 
