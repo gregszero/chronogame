@@ -61,6 +61,7 @@ defmodule ChronogameWeb.SessionLiveTest do
     assert html =~ "map=harbor"
     assert html =~ "target=grandma"
     assert html =~ "Play"
+    assert html =~ "No replay is stored for this session"
 
     html = lv |> element("#session-play") |> render_click()
     assert html =~ "Pause"

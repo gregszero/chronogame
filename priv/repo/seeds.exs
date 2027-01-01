@@ -291,7 +291,11 @@ defmodule Seeds do
       "release" => "#{game.slug}@#{Enum.random(flavor.versions)}",
       "environment" => "production",
       "user" => %{"id" => install},
-      "tags" => %{"install_id" => install, "session_id" => "#{install}-s1"},
+      "tags" => %{
+        "install_id" => install,
+        "session_id" => "#{install}-s1",
+        "chronogame.session_id" => "#{install}-s1"
+      },
       "exception" => %{
         "values" => [
           %{
