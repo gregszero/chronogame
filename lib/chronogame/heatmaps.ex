@@ -119,6 +119,44 @@ defmodule Chronogame.Heatmaps do
     :ok
   end
 
+  def rollup_anonymized!(cutoff) do
+    cutoff = to_usec(cutoff)
+
+    Repo.query!(
+      """
+      INSERT INTO heatmap_grid_daily (
+        id, day, game_id, map, map_version, platform, kind, qx, qy, weight, point_count
+      )
+      SELECT
+        gen_random_uuid(),
+        (h.time AT TIME ZONE 'UTC')::date,
+        h.game_id,
+        h.map,
+        COALESCE(h.map_version, ''),
+        COALESCE(h.platform, ''),
+        h.kind,
+        floor(h.x * 4)::integer,
+        floor(h.y * 4)::integer,
+        SUM(h.weight)::double precision,
+        COUNT(*)::bigint
+      FROM heatmap_points h
+      LEFT JOIN players p
+        ON p.game_id = h.game_id
+       AND (p.id = h.player_id OR (h.player_id IS NULL AND p.install_id = h.install_id))
+      WHERE h.time < $1
+        AND (p.id IS NULL OR (COALESCE(p.analytics_opt_out, FALSE) = FALSE AND p.anonymized_at IS NULL))
+      GROUP BY 2, 3, 4, 5, 6, 7, 8, 9
+      ON CONFLICT (game_id, day, map, map_version, platform, kind, qx, qy)
+      DO UPDATE SET
+        weight = EXCLUDED.weight,
+        point_count = EXCLUDED.point_count
+      """,
+      [cutoff]
+    )
+
+    :ok
+  end
+
   def list_map_ids(game_id) do
     uploaded = Enum.map(Maps.list_maps(game_id), & &1.map_id)
 
@@ -488,6 +526,47 @@ defmodule Chronogame.Heatmaps do
          cols,
          rows
        ) do
+    cutoff =
+      DateTime.add(DateTime.utc_now(), -Chronogame.Replays.Retention.retention_days(), :day)
+
+    cond do
+      DateTime.compare(to, cutoff) != :gt ->
+        grid_or_raw(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows)
+
+      DateTime.compare(from, cutoff) != :lt ->
+        recent_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows)
+
+      true ->
+        merge_cells(
+          grid_or_raw(
+            game_id,
+            map_id,
+            from,
+            cutoff,
+            version,
+            platform,
+            kinds,
+            bounds,
+            cols,
+            rows
+          ),
+          recent_cells(game_id, map_id, cutoff, to, version, platform, kinds, bounds, cols, rows)
+        )
+    end
+  end
+
+  defp grid_or_raw(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows) do
+    grid_cells =
+      query_grid_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows)
+
+    if grid_cells != [] do
+      grid_cells
+    else
+      query_raw_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows)
+    end
+  end
+
+  defp recent_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows) do
     span_hours = DateTime.diff(to, from, :hour)
 
     cagg_cells =
@@ -513,6 +592,74 @@ defmodule Chronogame.Heatmaps do
     else
       query_raw_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows)
     end
+  end
+
+  defp query_grid_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows) do
+    span_x = max(bounds.max_x - bounds.min_x, 0.0001)
+    span_y = max(bounds.max_y - bounds.min_y, 0.0001)
+    from_day = DateTime.to_date(from)
+    to_day = inclusive_grid_day(to)
+
+    sql = """
+    SELECT
+      LEAST($9 - 1, GREATEST(0, FLOOR(((c.qx / 4.0) - $7) / $11 * $9)))::int AS gx,
+      LEAST($10 - 1, GREATEST(0, FLOOR(((c.qy / 4.0) - $8) / $12 * $10)))::int AS gy,
+      c.kind,
+      SUM(c.weight)::float AS weight,
+      SUM(c.point_count)::bigint AS n
+    FROM heatmap_grid_daily c
+    WHERE c.game_id = $1::uuid
+      AND c.map = $2
+      AND c.day >= $3
+      AND c.day <= $4
+      AND ($5::text IS NULL OR c.map_version = $5)
+      AND ($6::text IS NULL OR c.platform = $6)
+      AND c.kind = ANY($13)
+    GROUP BY 1, 2, 3
+    """
+
+    case Repo.query(sql, [
+           dump_uuid(game_id),
+           map_id,
+           from_day,
+           to_day,
+           version,
+           platform,
+           bounds.min_x,
+           bounds.min_y,
+           cols,
+           rows,
+           span_x,
+           span_y,
+           kinds
+         ]) do
+      {:ok, %{rows: rows}} -> decode_cells(rows)
+      {:error, _} -> []
+    end
+  end
+
+  defp inclusive_grid_day(to) do
+    date = DateTime.to_date(to)
+
+    if DateTime.to_time(to) == ~T[00:00:00] do
+      Date.add(date, -1)
+    else
+      date
+    end
+  end
+
+  defp merge_cells(left, right) do
+    (left ++ right)
+    |> Enum.group_by(&{&1.gx, &1.gy, &1.kind})
+    |> Enum.map(fn {{gx, gy, kind}, cells} ->
+      %{
+        gx: gx,
+        gy: gy,
+        kind: kind,
+        weight: Enum.reduce(cells, 0.0, &(&1.weight + &2)),
+        count: Enum.reduce(cells, 0, &(&1.count + &2))
+      }
+    end)
   end
 
   defp query_cagg_cells(game_id, map_id, from, to, version, platform, kinds, bounds, cols, rows) do

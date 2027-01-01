@@ -33,6 +33,24 @@ local_upload_root =
   System.get_env("LOCAL_UPLOAD_ROOT") ||
     if(config_env() == :prod, do: "/app/uploads", else: "priv/uploads")
 
+parse_retention_days = fn
+  nil, default ->
+    default
+
+  "", default ->
+    default
+
+  value, default ->
+    case Integer.parse(value) do
+      {n, ""} when n > 0 -> n
+      _ -> default
+    end
+end
+
+config :chronogame, Chronogame.Replays.Retention,
+  days: parse_retention_days.(System.get_env("REPLAY_RETENTION_DAYS"), 30),
+  pinned_days: parse_retention_days.(System.get_env("REPLAY_PINNED_RETENTION_DAYS"), 90)
+
 config :chronogame, Chronogame.Storage,
   adapter: storage_adapter,
   bucket: s3_bucket,

@@ -32,7 +32,7 @@ config :swoosh, :api_client, false
 # Print only warnings and errors during test
 config :logger, level: :warning
 
-config :chronogame, Oban, testing: :manual
+config :chronogame, Oban, testing: :manual, plugins: false
 config :chronogame, :login_rate_limit, {1_000, 60_000}
 
 config :chronogame, Chronogame.Storage,

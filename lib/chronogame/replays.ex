@@ -2,7 +2,7 @@ defmodule Chronogame.Replays do
   @moduledoc """
   Replay chunk ingest and playback loading.
 
-  Chunks are stored forever in S3 or the local uploads volume. The
+  Raw chunks are deleted after the configured retention window. The
   `replay_chunks` table indexes session, attempt, map, seq, and time range.
   """
 

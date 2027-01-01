@@ -70,6 +70,20 @@ defmodule ChronogameWeb.SessionLiveTest do
     assert html =~ "attempt_id"
   end
 
+  test "session page can pin and unpin a replay for investigation", %{conn: conn, game: game} do
+    {:ok, lv, html} = live(conn, ~p"/dashboard/games/#{game.slug}/sessions/live-sess")
+    assert html =~ "Keep for investigation"
+    refute Chronogame.Replays.Retention.manual_pin?(game.id, "live-sess")
+
+    html = lv |> element("#keep-for-investigation") |> render_click()
+    assert html =~ "Stop keeping"
+    assert Chronogame.Replays.Retention.manual_pin?(game.id, "live-sess")
+
+    html = lv |> element("#keep-for-investigation") |> render_click()
+    assert html =~ "Keep for investigation"
+    refute Chronogame.Replays.Retention.manual_pin?(game.id, "live-sess")
+  end
+
   test "live stream session ids link to the session page", %{conn: conn, game: game} do
     {:ok, _lv, html} = live(conn, ~p"/dashboard/games/#{game.slug}/events")
     assert html =~ "/dashboard/games/#{game.slug}/sessions/live-sess"

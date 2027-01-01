@@ -98,6 +98,8 @@ On boot the release runs migrations, including `CREATE EXTENSION timescaledb`, a
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | S3 credentials |
 | `LOCAL_UPLOAD_ROOT` | Local file directory when S3 is unset. Production default `/app/uploads` |
 | `MAX_UPLOAD_BYTES` | Screenshot and attachment size cap |
+| `REPLAY_RETENTION_DAYS` | Raw replay chunk retention, default 30 |
+| `REPLAY_PINNED_RETENTION_DAYS` | Retention for sessions kept for a crash, bug, or admin pin, default 90 |
 
 If S3 is unset, files stay on local disk. Dashboard file links require an admin session.
 
@@ -247,7 +249,7 @@ Set Sentry tags `chronogame.session_id` and, during a case, `chronogame.attempt_
 
 ### Replays
 
-See [docs/replays.md](docs/replays.md) for chunk ingest, map image upload, and playback coordinates.
+See [docs/replays.md](docs/replays.md) for chunk ingest, map image upload, playback coordinates, and retention.
 
 ## Event schema registry
 
@@ -258,6 +260,7 @@ Each game can list known event names and optional required payload properties in
 - `POST /api/v1/privacy/opt-out` stops analytics and replay storage for that install. Feedback is still accepted because it is an explicit player action.
 - `POST /api/v1/privacy/delete` queues deletion of that player's events, crashes, feedback, sessions, and replays, then anonymizes the player row.
 - Raw events are kept and compressed after one month. There is no automatic drop of analytics history.
+- Raw replay chunks are deleted after 30 days, or 90 days when attached to a crash or bug investigation; anonymized aggregate heatmaps are kept indefinitely.
 - Operators are responsible for player consent, a privacy notice, retention choices, and responding to access or deletion requests under LGPD, GDPR, or other applicable law. chronogame provides the opt-out and deletion endpoints; it does not collect consent for you.
 
 ## Architecture

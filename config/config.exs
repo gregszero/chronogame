@@ -27,7 +27,14 @@ config :chronogame,
 config :chronogame, Oban,
   repo: Chronogame.Repo,
   queues: [default: 10, privacy: 5],
-  plugins: [{Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7}]
+  plugins: [
+    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
+    {Oban.Plugins.Cron, crontab: [{"15 3 * * *", Chronogame.Workers.ReplayRetentionWorker}]}
+  ]
+
+config :chronogame, Chronogame.Replays.Retention,
+  days: 30,
+  pinned_days: 90
 
 config :chronogame, Chronogame.Storage,
   adapter: :local,
