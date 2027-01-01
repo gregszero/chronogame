@@ -13,6 +13,8 @@ defmodule Chronogame.Games.Game do
     field :sentry_public_key, :string
     field :cors_origins, {:array, :string}, default: []
     field :strict_event_schema, :boolean, default: false
+    field :replays_enabled, :boolean, default: true
+    field :replays_sample_rate, :float, default: 1.0
 
     has_many :api_keys, Chronogame.Games.ApiKey
     has_many :players, Chronogame.Players.Player
@@ -30,13 +32,19 @@ defmodule Chronogame.Games.Game do
       :sentry_project_id,
       :sentry_public_key,
       :cors_origins,
-      :strict_event_schema
+      :strict_event_schema,
+      :replays_enabled,
+      :replays_sample_rate
     ])
     |> update_change(:slug, &normalize_slug/1)
     |> update_change(:platforms, &normalize_platforms/1)
     |> update_change(:cors_origins, &normalize_origins/1)
     |> validate_required([:name, :slug, :sentry_project_id, :sentry_public_key])
     |> validate_origins()
+    |> validate_number(:replays_sample_rate,
+      greater_than_or_equal_to: 0.0,
+      less_than_or_equal_to: 1.0
+    )
     |> validate_format(:slug, ~r/^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       message: "must be lowercase letters, numbers, and hyphens"
     )

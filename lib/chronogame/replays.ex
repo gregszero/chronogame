@@ -21,14 +21,23 @@ defmodule Chronogame.Replays do
   def ingest_chunk(game, payload, raw_json) when is_map(payload) and is_binary(raw_json) do
     payload = stringify(payload)
 
-    with :ok <- validate_size(raw_json),
-         {:ok, attrs} <- normalize(game, payload) do
-      player = upsert_player(game, attrs)
+    if game.replays_enabled == false do
+      {:ok,
+       %{
+         status: "disabled",
+         session_id: payload["session_id"],
+         seq: parse_int(payload["seq"])
+       }}
+    else
+      with :ok <- validate_size(raw_json),
+           {:ok, attrs} <- normalize(game, payload) do
+        player = upsert_player(game, attrs)
 
-      if player && player.analytics_opt_out do
-        {:ok, %{status: "opted_out", session_id: attrs.session_id, seq: attrs.seq}}
-      else
-        store_chunk(game, player, attrs, raw_json)
+        if player && player.analytics_opt_out do
+          {:ok, %{status: "opted_out", session_id: attrs.session_id, seq: attrs.seq}}
+        else
+          store_chunk(game, player, attrs, raw_json)
+        end
       end
     end
   end

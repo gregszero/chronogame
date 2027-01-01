@@ -130,3 +130,45 @@
 #experiment-edit-form input::placeholder {
   color: rgb(148 163 184);
 }
+
+#replay-settings-form input:not([type="checkbox"]):not([type="hidden"]) {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: rgb(2 6 23 / 0.65);
+  color: rgb(241 245 249);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+#replay-settings-form input.replay-checkbox {
+  appearance: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  border-radius: 0.3rem;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  background: rgb(2 6 23 / 0.85);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+}
+
+#replay-settings-form input.replay-checkbox:checked {
+  background: rgb(34 211 238);
+  border-color: rgb(34 211 238);
+}
+
+#replay-settings-form input.replay-checkbox:checked::after {
+  content: "";
+  width: 0.32rem;
+  height: 0.58rem;
+  border: solid rgb(2 6 23);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-0.5px, -1px);
+}
+
+#replay-settings-form input.replay-checkbox:focus-visible {
+  outline: 2px solid rgb(34 211 238);
+  outline-offset: 2px;
+}

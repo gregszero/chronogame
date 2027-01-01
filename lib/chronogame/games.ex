@@ -130,6 +130,8 @@ defmodule Chronogame.Games do
       sentry_project_id: game.sentry_project_id,
       strict_event_schema: game.strict_event_schema || false,
       cors_origins: game.cors_origins || [],
+      replays_enabled: game.replays_enabled != false,
+      replays_sample_rate: sample_rate(game.replays_sample_rate),
       endpoints: %{
         config: "/api/v1/config",
         events: "/api/v1/events",
@@ -256,4 +258,8 @@ defmodule Chronogame.Games do
       "https"
     end
   end
+
+  defp sample_rate(rate) when is_float(rate), do: rate
+  defp sample_rate(rate) when is_integer(rate), do: rate / 1
+  defp sample_rate(_), do: 1.0
 end

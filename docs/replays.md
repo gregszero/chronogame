@@ -8,6 +8,23 @@ World coordinates are ground-plane units `{x, y}` where `y` is Godot world `z`.
 
 Game clients send the per-game API key as `x-api-key` or `Authorization: Bearer`. Gzip request bodies are accepted (`Content-Encoding: gzip`).
 
+## Remote recording switch
+
+`GET /api/v1/config` includes two per-game flags:
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `replays_enabled` | boolean | `true` | When `false`, the client must not record or upload replay chunks. |
+| `replays_sample_rate` | float `0`–`1` | `1.0` | Fraction of sessions that record. `1.0` records every session; `0.0` records none. |
+
+Read both fields when a session starts. Apply them for that session only.
+
+When `replays_enabled` is `false`, the client **must stop recording entirely**. Do not capture frames, do not buffer chunks, do not upload, and do not poll `GET /api/v1/config` or `POST /api/v1/replays/chunks` hoping the flag comes back. Recording work is what causes client lag; skipping upload while still capturing is not enough.
+
+`replays_sample_rate` is a **deterministic per-session coin flip**. Hash the `session_id` into a stable value in `[0, 1)` and record the session only when that value is strictly less than the sample rate. The same `session_id` must always get the same decision for a given rate, including after a process restart. Decide once at session start; do not resample per chunk.
+
+If a client ignores `replays_enabled` and still posts chunks, the server returns HTTP 202 with `status` `disabled` and drops the chunk. Nothing is stored.
+
 ## Ingest chunks
 
 `POST /api/v1/replays/chunks`
@@ -57,13 +74,15 @@ Per-chunk size cap is 512 KB. Larger bodies return HTTP 413.
 
 If the player has `analytics_opt_out`, the chunk is not stored and the reply status is `opted_out`.
 
+If the game has `replays_enabled` set to `false`, the chunk is not stored and the reply status is `disabled`.
+
 Response is HTTP 202:
 
 ```json
 {"status": "accepted", "session_id": "sess-9", "seq": 0}
 ```
 
-`status` is `accepted`, `duplicate`, `opted_out`, or `rejected`.
+`status` is `accepted`, `duplicate`, `opted_out`, `disabled`, or `rejected`.
 
 ## Storage
 
