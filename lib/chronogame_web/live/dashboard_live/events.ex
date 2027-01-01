@@ -141,7 +141,23 @@ defmodule ChronogameWeb.DashboardLive.Events do
                   {Payload.summarize(event)}
                 </td>
                 <td class="px-4 py-2">{event.install_id}</td>
-                <td class="px-4 py-2 text-slate-400">{event.session_id}</td>
+                <td class="px-4 py-2 text-slate-400">
+                  <.link
+                    :if={
+                      event.session_id && ChronogameWeb.SessionLinks.slug_for(event, @current_game)
+                    }
+                    navigate={
+                      ChronogameWeb.SessionLinks.path(
+                        ChronogameWeb.SessionLinks.slug_for(event, @current_game),
+                        event.session_id
+                      )
+                    }
+                    class="text-cyan-300"
+                  >
+                    {event.session_id}
+                  </.link>
+                  <span :if={is_nil(event.session_id) or event.session_id == ""}>—</span>
+                </td>
                 <td class="px-4 py-2">{event.platform}</td>
                 <td class="px-4 py-2">
                   <span

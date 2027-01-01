@@ -73,7 +73,12 @@ defmodule ChronogameWeb.DashboardLive.Player do
           <h2 class="text-sm font-semibold">Sessions</h2>
           <ul class="mt-3 space-y-2 text-sm">
             <li :for={session <- @sessions} class="flex justify-between text-slate-300">
-              <span>{session.session_id}</span>
+              <.link
+                navigate={~p"/dashboard/games/#{@current_game.slug}/sessions/#{session.session_id}"}
+                class="text-cyan-300"
+              >
+                {session.session_id}
+              </.link>
               <span class="text-slate-500">{session.event_count} events · {format_dt(
                 session.last_event_at
               )}</span>
@@ -87,7 +92,16 @@ defmodule ChronogameWeb.DashboardLive.Player do
         <ol class="mt-4 space-y-3">
           <li :for={event <- @events} class="border-l border-cyan-400/40 pl-4">
             <p class="text-sm text-cyan-300">{event.name}</p>
-            <p class="text-xs text-slate-500">{format_dt(event.time)} · {event.session_id}</p>
+            <p class="text-xs text-slate-500">
+              {format_dt(event.time)} ·
+              <.link
+                :if={event.session_id}
+                navigate={~p"/dashboard/games/#{@current_game.slug}/sessions/#{event.session_id}"}
+                class="text-cyan-300"
+              >
+                {event.session_id}
+              </.link>
+            </p>
           </li>
         </ol>
       </section>

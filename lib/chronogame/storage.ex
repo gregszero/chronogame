@@ -21,9 +21,17 @@ defmodule Chronogame.Storage do
   def max_upload_bytes, do: Keyword.get(config(), :max_upload_bytes, @default_max_upload_bytes)
 
   def put(key, body, content_type \\ "application/octet-stream")
-      when is_binary(key) and is_binary(body) do
+
+  def put(key, body, content_type) when is_binary(key) and is_binary(body) do
+    put(key, body, content_type, [])
+  end
+
+  def put(key, body, content_type, opts)
+      when is_binary(key) and is_binary(body) and is_list(opts) do
+    max_bytes = Keyword.get(opts, :max_bytes, max_upload_bytes())
+
     cond do
-      byte_size(body) > max_upload_bytes() ->
+      byte_size(body) > max_bytes ->
         {:error, :too_large}
 
       true ->

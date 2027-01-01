@@ -77,7 +77,17 @@ defmodule ChronogameWeb.DashboardLive.Issue do
               </dd>
             </div>
             <div :if={@event}>
-              <dt class="text-slate-500">Session</dt><dd>{@event.session_id || "—"}</dd>
+              <dt class="text-slate-500">Session</dt>
+              <dd>
+                <.link
+                  :if={@event.session_id}
+                  navigate={~p"/dashboard/games/#{@current_game.slug}/sessions/#{@event.session_id}"}
+                  class="text-cyan-300"
+                >
+                  {@event.session_id}
+                </.link>
+                <span :if={is_nil(@event.session_id) or @event.session_id == ""}>—</span>
+              </dd>
             </div>
           </dl>
         </section>
