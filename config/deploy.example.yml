@@ -41,6 +41,8 @@ env:
     DATABASE_NAME: chronogame
     MIX_ENV: prod
     LOCAL_UPLOAD_ROOT: /app/uploads
+    REPLAY_RETENTION_DAYS: 30
+    REPLAY_PINNED_RETENTION_DAYS: 90
 
 volumes:
   - chronogame_uploads:/app/uploads

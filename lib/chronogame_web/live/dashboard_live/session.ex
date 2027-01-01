@@ -6,6 +6,7 @@ defmodule ChronogameWeb.DashboardLive.Session do
   alias Chronogame.Crashes.SessionLink
   alias Chronogame.Maps
   alias Chronogame.Replays
+  alias Chronogame.Replays.Retention
   alias Chronogame.Sessions
 
   @impl true
@@ -48,7 +49,8 @@ defmodule ChronogameWeb.DashboardLive.Session do
          |> assign(:seek_ms, 0)
          |> assign(:highlight_crash, nil)
          |> assign(:attempt_filter, nil)
-         |> assign(:state_segments, state_segments(replay.frames))}
+         |> assign(:state_segments, state_segments(replay.frames))
+         |> assign_pin_status()}
     end
   end
 
@@ -82,6 +84,14 @@ defmodule ChronogameWeb.DashboardLive.Session do
   end
 
   @impl true
+  def handle_event("toggle_keep", _params, socket) do
+    game_id = socket.assigns.current_game.id
+    session_id = socket.assigns.detail.session.session_id
+    pinned? = not socket.assigns.pin_status.manual
+    {:ok, _} = Retention.set_manual_pin(game_id, session_id, pinned?)
+    {:noreply, assign_pin_status(socket)}
+  end
+
   def handle_event("toggle", %{"id" => id}, socket) do
     expanded = if socket.assigns.expanded_id == id, do: nil, else: id
     {:noreply, assign(socket, :expanded_id, expanded)}
@@ -212,11 +222,28 @@ defmodule ChronogameWeb.DashboardLive.Session do
                 "unknown build"} · {@detail.summary.device_tier || "unknown device"}
             </p>
           </div>
-          <p class="text-sm text-slate-400">
-            {format_dt(@detail.summary.started_at)} → {format_dt(@detail.summary.ended_at)} · {format_duration_ms(
-              @detail.summary.duration_ms
-            )}
-          </p>
+          <div class="flex flex-col items-end gap-2">
+            <p class="text-sm text-slate-400">
+              {format_dt(@detail.summary.started_at)} → {format_dt(@detail.summary.ended_at)} · {format_duration_ms(
+                @detail.summary.duration_ms
+              )}
+            </p>
+            <button
+              id="keep-for-investigation"
+              type="button"
+              phx-click="toggle_keep"
+              class={[
+                "rounded-xl px-3 py-2 text-sm",
+                @pin_status.manual && "bg-cyan-400 font-semibold text-slate-950",
+                !@pin_status.manual && "bg-white/10 text-slate-100"
+              ]}
+            >
+              {if @pin_status.manual, do: "Stop keeping", else: "Keep for investigation"}
+            </button>
+            <p id="replay-retention-note" class="text-xs text-slate-500">
+              {retention_note(@pin_status)}
+            </p>
+          </div>
         </div>
 
         <dl class="mt-4 grid gap-3 text-sm md:grid-cols-4">
@@ -624,4 +651,22 @@ defmodule ChronogameWeb.DashboardLive.Session do
   defp blank_to_nil(nil), do: nil
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
+
+  defp assign_pin_status(socket) do
+    session_id = socket.assigns.detail.session.session_id
+    assign(socket, :pin_status, Retention.pin_status(socket.assigns.current_game.id, session_id))
+  end
+
+  defp retention_note(%{crash: true}),
+    do: "Kept #{Retention.pinned_retention_days()} days because a crash links to this session."
+
+  defp retention_note(%{bug: true}),
+    do:
+      "Kept #{Retention.pinned_retention_days()} days because a bug report links to this session."
+
+  defp retention_note(%{manual: true}),
+    do: "Kept #{Retention.pinned_retention_days()} days for investigation."
+
+  defp retention_note(_),
+    do: "Raw replay chunks are deleted after #{Retention.retention_days()} days."
 end

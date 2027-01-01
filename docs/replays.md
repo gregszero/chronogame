@@ -67,7 +67,7 @@ Response is HTTP 202:
 
 ## Storage
 
-Raw chunk JSON is stored in S3 when configured, otherwise on the local uploads volume. Postgres table `replay_chunks` indexes `session_id`, `attempt_id`, `map`, `seq`, time range, and byte size. Replays are kept forever. LGPD privacy delete removes a player's chunks and stored files.
+Raw chunk JSON is stored in S3 when configured, otherwise on the local uploads volume. Postgres table `replay_chunks` indexes `session_id`, `attempt_id`, `map`, `seq`, time range, and byte size. Raw replay chunks are deleted after 30 days, or 90 days when attached to a crash or bug investigation; anonymized aggregate heatmaps are kept indefinitely. A daily job removes expired chunk rows and their stored files. Admins can pin a session with **Keep for investigation** on the session page. `REPLAY_RETENTION_DAYS` and `REPLAY_PINNED_RETENTION_DAYS` override the defaults. LGPD privacy delete still removes a player's remaining chunks and stored files immediately.
 
 ## Map images
 
