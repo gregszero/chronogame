@@ -61,6 +61,7 @@ defmodule ChronogameWeb.Router do
     options "/privacy/opt-out", OptionsController, :ok
     options "/privacy/delete", OptionsController, :ok
     options "/experiments", OptionsController, :ok
+    options "/perf", OptionsController, :ok
     options "/replays/chunks", OptionsController, :ok
     options "/maps/:map_id", OptionsController, :ok
     options "/uploads/:token", OptionsController, :ok
@@ -76,6 +77,7 @@ defmodule ChronogameWeb.Router do
     post "/feedback/uploads", FeedbackController, :upload
     post "/privacy/opt-out", PrivacyController, :opt_out
     post "/privacy/delete", PrivacyController, :delete_player
+    post "/perf", PerfController, :create
     post "/replays/chunks", ReplayController, :create
     put "/maps/:map_id", MapController, :upload
   end
@@ -116,6 +118,7 @@ defmodule ChronogameWeb.Router do
       live "/dashboard/games/:game_slug/retention", DashboardLive.Retention, :game
       live "/dashboard/games/:game_slug/sessions", DashboardLive.Sessions, :index
       live "/dashboard/games/:game_slug/sessions/:id", DashboardLive.Session, :show
+      live "/dashboard/games/:game_slug/performance", DashboardLive.Performance, :index
       live "/dashboard/games/:game_slug/players", DashboardLive.Players, :index
       live "/dashboard/games/:game_slug/players/directory", DashboardLive.PlayersDirectory, :index
       live "/dashboard/games/:game_slug/players/:id", DashboardLive.Player, :show

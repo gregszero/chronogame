@@ -42,6 +42,6 @@ Local development uses `http://localhost:4000/mcp`.
 
 ## Tools
 
-All tools are read-only: `list_games`, `get_overview`, `query_events`, `event_breakdown`, `list_sessions`, `get_session`, `get_replay_summary`, `list_issues`, `get_issue`, `list_feedback`, `funnel`, `retention`, and `players`.
+All tools are read-only: `list_games`, `get_overview`, `query_events`, `event_breakdown`, `list_sessions`, `get_session`, `get_replay_summary`, `get_heatmap_summary`, `list_issues`, `get_issue`, `list_feedback`, `funnel`, `retention`, `players`, and `performance`.
 
 Queries are parameterized, capped, and timed out. Opted-out and deleted players are omitted. The server does not accept arbitrary SQL.

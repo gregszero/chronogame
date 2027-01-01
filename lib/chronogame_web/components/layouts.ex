@@ -67,6 +67,11 @@ defmodule ChronogameWeb.Layouts do
             />
             <.nav_link
               :if={@current_game}
+              href={~p"/dashboard/games/#{@current_game.slug}/performance"}
+              label="Performance"
+            />
+            <.nav_link
+              :if={@current_game}
               href={~p"/dashboard/games/#{@current_game.slug}/maps"}
               label="Maps"
             />
