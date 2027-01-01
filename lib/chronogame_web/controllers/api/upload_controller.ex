@@ -5,17 +5,35 @@ defmodule ChronogameWeb.Api.UploadController do
 
   def put(conn, %{"token" => token}) do
     case Storage.verify_token(token) do
-      {:ok, %{key: key} = payload} ->
-        {:ok, body, conn} = read_full(conn, "")
-        content_type = payload[:content_type] || "application/octet-stream"
-        {:ok, _} = Storage.put(key, body, content_type)
-        send_resp(conn, 200, "")
+      {:ok, payload} ->
+        key = payload[:key] || payload["key"]
 
-      {:ok, %{"key" => key} = payload} ->
-        {:ok, body, conn} = read_full(conn, "")
-        content_type = payload["content_type"] || "application/octet-stream"
-        {:ok, _} = Storage.put(key, body, content_type)
-        send_resp(conn, 200, "")
+        content_type =
+          payload[:content_type] || payload["content_type"] || "application/octet-stream"
+
+        case read_capped(conn) do
+          {:ok, body, conn} ->
+            case Storage.put(key, body, content_type) do
+              {:ok, _} ->
+                send_resp(conn, 200, "")
+
+              {:error, :too_large} ->
+                conn
+                |> put_status(413)
+                |> json(%{
+                  error: "upload exceeds size cap",
+                  max_bytes: Storage.max_upload_bytes()
+                })
+
+              {:error, reason} ->
+                conn |> put_status(:bad_gateway) |> json(%{error: inspect(reason)})
+            end
+
+          {:error, :too_large, conn} ->
+            conn
+            |> put_status(413)
+            |> json(%{error: "upload exceeds size cap", max_bytes: Storage.max_upload_bytes()})
+        end
 
       {:error, _} ->
         conn |> put_status(:forbidden) |> json(%{error: "invalid upload token"})
@@ -42,10 +60,18 @@ defmodule ChronogameWeb.Api.UploadController do
     end
   end
 
-  defp read_full(conn, acc) do
-    case Plug.Conn.read_body(conn, length: 20_000_000) do
-      {:ok, body, conn} -> {:ok, acc <> body, conn}
-      {:more, body, conn} -> read_full(conn, acc <> body)
+  defp read_capped(conn) do
+    max = Storage.max_upload_bytes()
+
+    case Plug.Conn.read_body(conn, length: max + 1, read_length: max + 1) do
+      {:ok, body, conn} when byte_size(body) <= max ->
+        {:ok, body, conn}
+
+      {:ok, _body, conn} ->
+        {:error, :too_large, conn}
+
+      {:more, _body, conn} ->
+        {:error, :too_large, conn}
     end
   end
 end

@@ -27,19 +27,19 @@ s3_bucket = System.get_env("S3_BUCKET") || System.get_env("AWS_S3_BUCKET")
 s3_region = System.get_env("AWS_REGION") || System.get_env("AWS_DEFAULT_REGION") || "us-east-1"
 s3_configured? = is_binary(s3_bucket) and String.trim(s3_bucket) != ""
 
-storage_adapter =
-  cond do
-    s3_configured? -> :s3
-    config_env() == :prod -> :disabled
-    true -> :local
-  end
+storage_adapter = if s3_configured?, do: :s3, else: :local
+
+local_upload_root =
+  System.get_env("LOCAL_UPLOAD_ROOT") ||
+    if(config_env() == :prod, do: "/app/uploads", else: "priv/uploads")
 
 config :chronogame, Chronogame.Storage,
   adapter: storage_adapter,
   bucket: s3_bucket,
   region: s3_region,
-  local_root: System.get_env("LOCAL_UPLOAD_ROOT") || "priv/uploads",
-  attachment_inline_limit: 8_192
+  local_root: local_upload_root,
+  attachment_inline_limit: 8_192,
+  max_upload_bytes: String.to_integer(System.get_env("MAX_UPLOAD_BYTES") || "5242880")
 
 if s3_configured? do
   config :ex_aws,

@@ -43,6 +43,7 @@ env:
     DATABASE_USER: chronogame
     DATABASE_NAME: chronogame
     MIX_ENV: prod
+    LOCAL_UPLOAD_ROOT: /app/uploads
 
 volumes:
   - chronogame_uploads:/app/uploads

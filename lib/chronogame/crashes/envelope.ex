@@ -35,6 +35,28 @@ defmodule Chronogame.Crashes.Envelope do
 
   def gunzip_if_needed(body, _encoding), do: {:ok, body}
 
+  def inflate_if_needed(body) when is_binary(body) do
+    try do
+      {:ok, :zlib.uncompress(body)}
+    rescue
+      _ ->
+        try do
+          z = :zlib.open()
+
+          try do
+            :zlib.inflateInit(z, -15)
+            inflated = z |> :zlib.inflate(body) |> IO.iodata_to_binary()
+            :zlib.inflateEnd(z)
+            {:ok, inflated}
+          after
+            :zlib.close(z)
+          end
+        rescue
+          _ -> {:error, :invalid_encoding}
+        end
+    end
+  end
+
   defp parse_items("", items), do: {:ok, Enum.reverse(items)}
   defp parse_items("\n", items), do: {:ok, Enum.reverse(items)}
 

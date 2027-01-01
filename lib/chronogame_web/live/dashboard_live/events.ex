@@ -60,7 +60,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
       game_scope={@game_scope}
       page_title="Live event stream"
     >
-      <form phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-3">
+      <form id="events-filter" phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-3">
         <input
           type="text"
           name="name"
@@ -87,6 +87,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
               <th class="px-4 py-3">Player</th>
               <th class="px-4 py-3">Session</th>
               <th class="px-4 py-3">Platform</th>
+              <th class="px-4 py-3">Schema</th>
             </tr>
           </thead>
           <tbody>
@@ -97,6 +98,17 @@ defmodule ChronogameWeb.DashboardLive.Events do
               <td class="px-4 py-2">{event.install_id}</td>
               <td class="px-4 py-2 text-slate-400">{event.session_id}</td>
               <td class="px-4 py-2">{event.platform}</td>
+              <td class="px-4 py-2">
+                <span
+                  :if={schema_flag(event) == "unknown"}
+                  class="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs text-amber-200"
+                >
+                  unknown
+                </span>
+                <span :if={schema_flag(event) != "unknown"} class="text-xs text-slate-500">
+                  {schema_flag(event) || "—"}
+                </span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -125,4 +137,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
   defp event_game(%{game: %{name: name}}), do: name
   defp event_game(%{game_slug: slug}), do: slug
   defp event_game(_), do: "—"
+
+  defp schema_flag(%{schema_flag: flag}), do: flag
+  defp schema_flag(_), do: nil
 end
