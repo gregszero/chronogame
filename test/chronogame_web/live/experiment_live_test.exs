@@ -54,6 +54,8 @@ defmodule ChronogameWeb.ExperimentLiveTest do
     assert show_html =~ "Hint difficulty"
     assert has_element?(show, "#start-experiment")
     assert has_element?(show, "#metric-find_rate")
+    assert show_html =~ "Errors"
+    assert has_element?(show, "#metric-find_rate")
 
     show |> element("#start-experiment") |> render_click()
     started = Experiments.get_experiment!(game.id, experiment.id)

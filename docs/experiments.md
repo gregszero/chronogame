@@ -115,7 +115,7 @@ Loupe hint-difficulty params (example, not hardcoded on the server):
 | `hints_per_rank_up` | Hints granted on rank-up or equivalent reward |
 | `escalating_hint_steps` | Ordered hint strength steps |
 
-Params are free-form JSON. Unknown keys must be ignored. Missing keys fall back to compiled defaults for that key.
+Params are a JSON object. Missing keys fall back to compiled defaults for that key. If `params` fails to parse, or contains an unknown or invalid param, the client must fall back to **control** for that experiment and log `experiment_error`. Do not apply a partial params object.
 
 If the player is opted out, the assignment API still returns running experiments, but every `variant` is the control key and `params` are the control params. `opted_out` is `true`. The server does not persist an assignment for opted-out players.
 
@@ -166,11 +166,68 @@ If the player is opted out, do not send `experiment_exposure`. Analytics ingest 
 
 `experiment_exposure` is a built-in event. It is accepted even when strict event schema is on. If a schema row exists, its required props still apply.
 
+## Assignment errors
+
+If a variant's `params` fail to parse, or contain unknown or invalid params, the client must:
+
+1. Fall back to **control** for that experiment.
+2. Log `experiment_error` with `experiment_key`, `variant_key`, `assignment_version`, and `reason`.
+3. Skip `experiment_exposure` for that failed assignment. The player is on control, not the assigned variant.
+
+Send it through `POST /api/v1/events`:
+
+```json
+{
+  "events": [
+    {
+      "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "name": "experiment_error",
+      "schema_version": 1,
+      "install_id": "device-123",
+      "player_id": "device-123",
+      "session_id": "sess-9",
+      "timestamp": "2027-01-01T12:00:55Z",
+      "app_version": "0.5.0",
+      "platform": "android",
+      "payload": {
+        "experiment_key": "hint_difficulty",
+        "variant_key": "generous",
+        "assignment_version": 1,
+        "reason": "unknown_param"
+      }
+    }
+  ]
+}
+```
+
+Required payload fields:
+
+- `experiment_key`
+- `variant_key`
+- `assignment_version`
+- `reason`
+
+Use the assignment the client received, not the control fallback. Suggested `reason` values:
+
+| Reason | When |
+| --- | --- |
+| `parse_failed` | `params` is missing, not an object, or cannot be parsed |
+| `unknown_param` | `params` contains a key the client does not recognize |
+| `invalid_param` | A known key has the wrong type or an out-of-range value |
+
+Other short reason strings are allowed. Log `experiment_error` once per experiment per install for a given `assignment_version`. If a later fetch returns a new `assignment_version` and those params apply cleanly, the client may log exposure as usual.
+
+If the player is opted out, do not send `experiment_error`.
+
+`experiment_error` is a built-in event. It is accepted even when strict event schema is on. If a schema row exists, its required props still apply.
+
 ## Analysis
 
 The dashboard results page defaults to **exposed** players: those with a stored `experiment_exposure`. Intent-to-treat (assigned players) is optional.
 
 Opted-out players are excluded from sample size, metrics, significance tests, and SRM.
+
+Players who logged `experiment_error` are excluded from the exposed-analysis set. The results page shows an error count per variant and flags those excluded players.
 
 Primary Loupe metrics:
 

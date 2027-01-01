@@ -151,7 +151,7 @@ defmodule Chronogame.Analytics do
            }}
         end
 
-      envelope.name == Chronogame.Experiments.builtin_event_name() ->
+      Chronogame.Experiments.builtin_event?(envelope.name) ->
         {:ok, Map.put(envelope, :schema_flag, schema_flag_for_builtin(game, envelope))}
 
       registry_active? and game.strict_event_schema ->

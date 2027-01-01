@@ -20,9 +20,12 @@ defmodule Chronogame.Experiments do
     Variant
   }
 
-  @builtin_event "experiment_exposure"
+  @builtin_events ~w(experiment_exposure experiment_error)
 
-  def builtin_event_name, do: @builtin_event
+  def builtin_event_name, do: "experiment_exposure"
+  def builtin_event_names, do: @builtin_events
+  def builtin_event?(name) when is_binary(name), do: name in @builtin_events
+  def builtin_event?(_), do: false
 
   def list_experiments(game_id) do
     Repo.all(
@@ -180,9 +183,12 @@ defmodule Chronogame.Experiments do
   def results(game_id, experiment_id, opts \\ []) do
     experiment = get_experiment!(game_id, experiment_id)
     population = Keyword.get(opts, :population, :exposed)
-    members = population_members(experiment, population)
+    error_rows = error_rows(experiment)
+    error_players = error_rows |> Enum.map(& &1.player_key) |> MapSet.new()
+    members = population_members(experiment, population, error_players)
     events_by_player = events_for_members(game_id, members)
     metric_keys = metric_keys(experiment)
+    error_counts = error_counts_by_variant(error_rows)
 
     variants =
       Enum.map(experiment.variants, fn variant ->
@@ -199,6 +205,7 @@ defmodule Chronogame.Experiments do
           weight: variant.weight,
           is_control: variant.is_control,
           sample_size: length(variant_members),
+          error_count: Map.get(error_counts, variant.key, 0),
           metrics: metrics
         }
       end)
@@ -214,6 +221,8 @@ defmodule Chronogame.Experiments do
       population: population,
       sample_size: length(members),
       excluded_opt_out: excluded_opt_out_count(experiment, population),
+      excluded_errors: excluded_error_count(experiment, population, error_players),
+      error_count: MapSet.size(error_players),
       variants: variants,
       srm: Stats.srm(observed, weights),
       metric_keys: metric_keys
@@ -490,7 +499,7 @@ defmodule Chronogame.Experiments do
       Enum.find(experiment.variants, &(&1.key == "control"))
   end
 
-  defp population_members(experiment, :itt) do
+  defp population_members(experiment, :itt, error_players) do
     from(a in Assignment,
       left_join: p in Player,
       on: p.game_id == a.game_id and p.install_id == a.player_key,
@@ -503,9 +512,10 @@ defmodule Chronogame.Experiments do
       }
     )
     |> Repo.all()
+    |> reject_error_players(error_players)
   end
 
-  defp population_members(experiment, _exposed) do
+  defp population_members(experiment, _exposed, error_players) do
     from(e in Exposure,
       left_join: p in Player,
       on: p.game_id == e.game_id and p.install_id == e.player_key,
@@ -518,6 +528,66 @@ defmodule Chronogame.Experiments do
       }
     )
     |> Repo.all()
+    |> reject_error_players(error_players)
+  end
+
+  defp reject_error_players(members, error_players) do
+    Enum.reject(members, &MapSet.member?(error_players, &1.player_key))
+  end
+
+  defp error_rows(experiment) do
+    since =
+      experiment.started_at ||
+        DateTime.add(DateTime.utc_now(), -365, :day)
+
+    Repo.all(
+      from e in Event,
+        left_join: p in Player,
+        on: p.game_id == e.game_id and p.install_id == e.install_id,
+        where: e.game_id == ^experiment.game_id and e.name == "experiment_error",
+        where: e.time >= ^since,
+        where: fragment("? ->> 'experiment_key' = ?", e.payload, ^experiment.key),
+        where: is_nil(p.id) or (p.analytics_opt_out == false and is_nil(p.anonymized_at)),
+        select: %{
+          player_key: e.install_id,
+          variant_key: fragment("? ->> 'variant_key'", e.payload)
+        }
+    )
+    |> Enum.uniq_by(& &1.player_key)
+  end
+
+  defp error_counts_by_variant(rows) do
+    rows
+    |> Enum.group_by(&(&1.variant_key || "unknown"))
+    |> Map.new(fn {variant_key, grouped} -> {variant_key, length(grouped)} end)
+  end
+
+  defp excluded_error_count(experiment, :itt, error_players) do
+    keys = MapSet.to_list(error_players)
+
+    if keys == [] do
+      0
+    else
+      Repo.one(
+        from a in Assignment,
+          where: a.experiment_id == ^experiment.id and a.player_key in ^keys,
+          select: count(a.id)
+      ) || 0
+    end
+  end
+
+  defp excluded_error_count(experiment, _exposed, error_players) do
+    keys = MapSet.to_list(error_players)
+
+    if keys == [] do
+      0
+    else
+      Repo.one(
+        from e in Exposure,
+          where: e.experiment_id == ^experiment.id and e.player_key in ^keys,
+          select: count(e.id)
+      ) || 0
+    end
   end
 
   defp excluded_opt_out_count(experiment, :itt) do

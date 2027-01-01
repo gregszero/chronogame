@@ -109,6 +109,44 @@ defmodule ChronogameWeb.Api.ExperimentControllerTest do
     assert results.sample_size == 1
   end
 
+  test "accepts client experiment_error events", %{conn: conn, key: key, game: game} do
+    assignment =
+      build_conn()
+      |> put_req_header("x-api-key", key)
+      |> get(~p"/api/v1/experiments?player_id=device-err&platform=android")
+      |> json_response(200)
+      |> Map.fetch!("experiments")
+      |> hd()
+
+    event = %{
+      "event_id" => Ecto.UUID.generate(),
+      "name" => "experiment_error",
+      "install_id" => "device-err",
+      "session_id" => "s1",
+      "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601(),
+      "platform" => "android",
+      "payload" => %{
+        "experiment_key" => assignment["key"],
+        "variant_key" => assignment["variant"],
+        "assignment_version" => assignment["assignment_version"],
+        "reason" => "invalid_param"
+      }
+    }
+
+    conn =
+      conn
+      |> put_req_header("x-api-key", key)
+      |> post(~p"/api/v1/events", %{events: [event]})
+
+    assert json_response(conn, 202)["accepted"] == 1
+
+    experiment = Experiments.get_experiment_by_key(game.id, "hint_difficulty")
+    results = Experiments.results(game.id, experiment.id)
+    assert results.error_count == 1
+    variant = Enum.find(results.variants, &(&1.key == assignment["variant"]))
+    assert variant.error_count == 1
+  end
+
   defp create_running(game) do
     params = Experiments.loupe_hint_params()
 

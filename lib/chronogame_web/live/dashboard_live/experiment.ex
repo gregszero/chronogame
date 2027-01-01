@@ -95,7 +95,7 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
         </div>
       </div>
 
-      <div class="mt-6 grid min-w-0 gap-4 md:grid-cols-3">
+      <div class="mt-6 grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <.stat_card
           label="Analysis population"
           value={@results.sample_size}
@@ -105,6 +105,11 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
           label="Opted-out excluded"
           value={@results.excluded_opt_out}
           hint="Players with analytics_opt_out"
+        />
+        <.stat_card
+          label="Assignment errors"
+          value={@results.error_count}
+          hint={"#{@results.excluded_errors} excluded from this analysis"}
         />
         <.stat_card
           label="SRM"
@@ -121,12 +126,25 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
         Sample ratio mismatch detected (p-value below 0.001). Check assignment, exposure logging, and targeting before trusting the metric tests.
       </section>
 
+      <section
+        :if={@results.error_count > 0}
+        id="experiment-error-alert"
+        class="mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-100"
+      >
+        {@results.error_count} player(s) logged experiment_error and fell back to control.
+        They are excluded from the exposed-analysis set.
+        <%= for variant <- @results.variants do %>
+          <span class="ml-2 text-amber-50">{variant.name}: {variant.error_count}</span>
+        <% end %>
+      </section>
+
       <section class="mt-6 min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-white/5 p-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-sm font-semibold">Results</h2>
             <p class="mt-1 text-xs text-slate-500">
               Default analysis uses exposed players. Intent-to-treat uses assigned players.
+              Players with experiment_error are excluded and counted per variant.
             </p>
           </div>
           <form id="population-form" phx-change="population">
@@ -147,6 +165,7 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
               <tr>
                 <th class="py-2 pr-3">Variant</th>
                 <th class="py-2 pr-3">n</th>
+                <th class="py-2 pr-3">Errors</th>
                 <th class="py-2 pr-3">Value</th>
                 <th class="py-2 pr-3">95% CI</th>
                 <th class="py-2 pr-3">vs control</th>
@@ -161,6 +180,7 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
                   <span :if={variant.is_control} class="text-xs text-slate-500">control</span>
                 </td>
                 <td class="py-2 pr-3">{metric && metric.n}</td>
+                <td class="py-2 pr-3">{variant.error_count}</td>
                 <td class="py-2 pr-3">{format_metric(metric)}</td>
                 <td class="py-2 pr-3">{format_ci(metric)}</td>
                 <td class="py-2 pr-3">{format_diff(metric)}</td>
