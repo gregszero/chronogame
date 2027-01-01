@@ -3,6 +3,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
   import ChronogameWeb.DashboardComponents
 
   alias Chronogame.Analytics
+  alias Chronogame.Analytics.Payload
 
   @impl true
   def mount(_params, _session, socket) do
@@ -14,6 +15,9 @@ defmodule ChronogameWeb.DashboardLive.Events do
      socket
      |> assign(:filter_name, "")
      |> assign(:filter_player, "")
+     |> assign(:filter_payload_key, "")
+     |> assign(:filter_payload_value, "")
+     |> assign(:expanded_id, nil)
      |> assign(:page_title, "Live events")
      |> load_events()}
   end
@@ -24,7 +28,14 @@ defmodule ChronogameWeb.DashboardLive.Events do
      socket
      |> assign(:filter_name, params["name"] || "")
      |> assign(:filter_player, params["player"] || "")
+     |> assign(:filter_payload_key, params["payload_key"] || "")
+     |> assign(:filter_payload_value, params["payload_value"] || "")
      |> load_events()}
+  end
+
+  def handle_event("toggle", %{"id" => id}, socket) do
+    expanded = if socket.assigns.expanded_id == id, do: nil, else: id
+    {:noreply, assign(socket, :expanded_id, expanded)}
   end
 
   @impl true
@@ -39,6 +50,13 @@ defmodule ChronogameWeb.DashboardLive.Events do
         {:noreply, socket}
 
       socket.assigns.filter_player != "" and event.install_id != socket.assigns.filter_player ->
+        {:noreply, socket}
+
+      not Payload.matches?(
+        event_payload(event),
+        socket.assigns.filter_payload_key,
+        socket.assigns.filter_payload_value
+      ) ->
         {:noreply, socket}
 
       true ->
@@ -60,7 +78,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
       game_scope={@game_scope}
       page_title="Live event stream"
     >
-      <form id="events-filter" phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-3">
+      <form id="events-filter" phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-4">
         <input
           type="text"
           name="name"
@@ -75,6 +93,20 @@ defmodule ChronogameWeb.DashboardLive.Events do
           placeholder="Filter by install or player id"
           class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
         />
+        <input
+          type="text"
+          name="payload_key"
+          value={@filter_payload_key}
+          placeholder="Payload key, e.g. map"
+          class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
+        />
+        <input
+          type="text"
+          name="payload_value"
+          value={@filter_payload_value}
+          placeholder="Payload value, e.g. harbor"
+          class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
+        />
       </form>
 
       <div class="overflow-hidden rounded-2xl border border-white/10">
@@ -84,6 +116,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
               <th class="px-4 py-3">Time</th>
               <th class="px-4 py-3">Game</th>
               <th class="px-4 py-3">Event</th>
+              <th class="px-4 py-3">Details</th>
               <th class="px-4 py-3">Player</th>
               <th class="px-4 py-3">Session</th>
               <th class="px-4 py-3">Platform</th>
@@ -91,25 +124,43 @@ defmodule ChronogameWeb.DashboardLive.Events do
             </tr>
           </thead>
           <tbody>
-            <tr :for={event <- @events} class="border-t border-white/5 hover:bg-white/5">
-              <td class="px-4 py-2 text-slate-400">{format_dt(event_time(event))}</td>
-              <td class="px-4 py-2">{event_game(event)}</td>
-              <td class="px-4 py-2 text-cyan-300">{event.name}</td>
-              <td class="px-4 py-2">{event.install_id}</td>
-              <td class="px-4 py-2 text-slate-400">{event.session_id}</td>
-              <td class="px-4 py-2">{event.platform}</td>
-              <td class="px-4 py-2">
-                <span
-                  :if={schema_flag(event) == "unknown"}
-                  class="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs text-amber-200"
+            <%= for event <- @events do %>
+              <tr
+                id={"event-#{event_id(event)}"}
+                phx-click="toggle"
+                phx-value-id={event_id(event)}
+                class="cursor-pointer border-t border-white/5 hover:bg-white/5"
+              >
+                <td class="px-4 py-2 text-slate-400">{format_dt(event_time(event))}</td>
+                <td class="px-4 py-2">{event_game(event)}</td>
+                <td class="px-4 py-2 text-cyan-300">{event.name}</td>
+                <td
+                  class="max-w-xs truncate px-4 py-2 text-slate-300"
+                  title={Payload.summarize(event)}
                 >
-                  unknown
-                </span>
-                <span :if={schema_flag(event) != "unknown"} class="text-xs text-slate-500">
-                  {schema_flag(event) || "—"}
-                </span>
-              </td>
-            </tr>
+                  {Payload.summarize(event)}
+                </td>
+                <td class="px-4 py-2">{event.install_id}</td>
+                <td class="px-4 py-2 text-slate-400">{event.session_id}</td>
+                <td class="px-4 py-2">{event.platform}</td>
+                <td class="px-4 py-2">
+                  <span
+                    :if={schema_flag(event) == "unknown"}
+                    class="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs text-amber-200"
+                  >
+                    unknown
+                  </span>
+                  <span :if={schema_flag(event) != "unknown"} class="text-xs text-slate-500">
+                    {schema_flag(event) || "—"}
+                  </span>
+                </td>
+              </tr>
+              <tr :if={@expanded_id == event_id(event)} class="border-t border-white/5 bg-black/30">
+                <td colspan="8" class="px-4 py-3">
+                  <pre class="overflow-x-auto text-xs text-slate-300">{Payload.pretty(event_payload(event))}</pre>
+                </td>
+              </tr>
+            <% end %>
           </tbody>
         </table>
       </div>
@@ -124,7 +175,9 @@ defmodule ChronogameWeb.DashboardLive.Events do
       Analytics.list_recent_events(
         game_id: game_id,
         name: socket.assigns.filter_name,
-        player: socket.assigns.filter_player
+        player: socket.assigns.filter_player,
+        payload_key: socket.assigns.filter_payload_key,
+        payload_value: socket.assigns.filter_payload_value
       )
 
     assign(socket, :events, events)
@@ -140,4 +193,10 @@ defmodule ChronogameWeb.DashboardLive.Events do
 
   defp schema_flag(%{schema_flag: flag}), do: flag
   defp schema_flag(_), do: nil
+
+  defp event_payload(%{payload: payload}) when is_map(payload), do: payload
+  defp event_payload(_), do: %{}
+
+  defp event_id(%{event_id: id}), do: to_string(id)
+  defp event_id(_), do: "unknown"
 end

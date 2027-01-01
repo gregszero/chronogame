@@ -201,7 +201,7 @@ Native symbolication and minidumps are **not** in v1. See [docs/symbolication.md
 - Events land in the `events` hypertable. Continuous aggregates power hourly/daily counts, DAU/WAU/MAU, sessions, and top event names.
 - Crash envelopes are grouped into issues by SDK fingerprint or exception type + top in-app frames. New and regressed issues broadcast over PubSub.
 - Attachments larger than a few KB go to S3, or to local disk (`/app/uploads` in production) when S3 is unset.
-- The LiveView dashboard is admin-only. LiveDashboard and Oban Web sit behind the same session.
+- The LiveView dashboard is admin-only. Live events show a payload summary and expand to pretty JSON; Event explorer groups a payload property such as `hint_used` by `map`, then by `target`. LiveDashboard and Oban Web sit behind the same session.
 - Later phases, not built yet: cloud saves, purchase ledger, hint ledger, remote config, map packs, leaderboards, gameplay replays.
 
 ## Production deploy
