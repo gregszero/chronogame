@@ -7,6 +7,7 @@ defmodule Chronogame.MCP.Tools do
 
   alias Chronogame.Analytics
   alias Chronogame.Analytics.Payload
+  alias Chronogame.Analytics.Retention
   alias Chronogame.Crashes
   alias Chronogame.Feedback
   alias Chronogame.Games
@@ -264,13 +265,15 @@ defmodule Chronogame.MCP.Tools do
 
   defp dispatch(token, "retention", args) do
     with {:ok, game} <- fetch_game(token, args) do
-      today = Date.utc_today()
+      report = Retention.report(game.id)
+      summary = report.summary
 
       {:ok,
        %{
-         d1: retention_day(game.id, Date.add(today, -1), 1),
-         d7: retention_day(game.id, Date.add(today, -7), 7),
-         d30: retention_day(game.id, Date.add(today, -30), 30)
+         d1: Map.get(summary, 1),
+         d7: Map.get(summary, 7),
+         d30: Map.get(summary, 30),
+         total_players: report.total_players
        }}
     end
   end
@@ -403,37 +406,6 @@ defmodule Chronogame.MCP.Tools do
     visible_events(game_id)
     |> where([e], e.time >= ^since)
     |> Repo.aggregate(:count)
-  end
-
-  defp retention_day(game_id, cohort_day, offset) do
-    start = DateTime.new!(cohort_day, ~T[00:00:00], "Etc/UTC")
-    stop = DateTime.add(start, 1, :day)
-    retain_start = DateTime.add(start, offset, :day)
-    retain_stop = DateTime.add(retain_start, 1, :day)
-
-    cohort =
-      Repo.all(
-        from p in Chronogame.Players.Player,
-          where:
-            p.game_id == ^game_id and p.first_seen_at >= ^start and p.first_seen_at < ^stop and
-              p.analytics_opt_out == false and is_nil(p.anonymized_at),
-          select: p.id
-      )
-
-    retained =
-      if cohort == [] do
-        0
-      else
-        visible_events(game_id)
-        |> where(
-          [e],
-          e.player_id in ^cohort and e.time >= ^retain_start and e.time < ^retain_stop
-        )
-        |> select([e], count(e.player_id, :distinct))
-        |> Repo.one()
-      end
-
-    %{cohort: length(cohort), retained: retained || 0}
   end
 
   defp with_conversion(steps) do

@@ -57,6 +57,11 @@ defmodule ChronogameWeb.Layouts do
             />
             <.nav_link
               :if={@current_game}
+              href={~p"/dashboard/games/#{@current_game.slug}/retention"}
+              label="Retention"
+            />
+            <.nav_link
+              :if={@current_game}
               href={~p"/dashboard/games/#{@current_game.slug}/sessions"}
               label="Sessions"
             />

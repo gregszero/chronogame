@@ -64,7 +64,7 @@ defmodule Chronogame.Players do
         device_tier: attrs[:device_tier] || attrs["device_tier"] || player.device_tier,
         locale: attrs[:locale] || attrs["locale"] || player.locale,
         last_seen_at: max_dt(player.last_seen_at, now),
-        first_seen_at: player.first_seen_at || now
+        first_seen_at: min_dt(player.first_seen_at, now)
       }
 
       changes =
@@ -164,4 +164,7 @@ defmodule Chronogame.Players do
 
   defp max_dt(nil, b), do: b
   defp max_dt(a, b), do: if(DateTime.compare(a, b) == :gt, do: a, else: b)
+
+  defp min_dt(nil, b), do: b
+  defp min_dt(a, b), do: if(DateTime.compare(a, b) == :lt, do: a, else: b)
 end

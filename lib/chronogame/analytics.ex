@@ -8,7 +8,9 @@ defmodule Chronogame.Analytics do
   import Ecto.Query, warn: false
   alias Chronogame.Repo
   alias Chronogame.Analytics.Event
+  alias Chronogame.Analytics.FirstSeen
   alias Chronogame.Analytics.Payload
+  alias Chronogame.Analytics.Retention
   alias Chronogame.Games
   alias Chronogame.Players
 
@@ -421,10 +423,7 @@ defmodule Chronogame.Analytics do
   end
 
   def retention(game_id \\ nil) do
-    today = Date.utc_today()
-    d1 = retention_for(game_id, Date.add(today, -1), 1)
-    d7 = retention_for(game_id, Date.add(today, -7), 7)
-    %{d1: d1, d7: d7}
+    Retention.overview(game_id)
   end
 
   def refresh_aggregates! do
@@ -494,6 +493,17 @@ defmodule Chronogame.Analytics do
       }
 
       {1, _} = Repo.insert_all("events", [row])
+
+      if player_id do
+        FirstSeen.record_event(game.id, player_id, %{
+          time: envelope.time,
+          name: envelope.name,
+          platform: envelope.platform,
+          app_version: envelope.app_version,
+          locale: envelope.locale,
+          payload: envelope.payload
+        })
+      end
 
       event =
         Map.merge(envelope, %{
@@ -631,41 +641,6 @@ defmodule Chronogame.Analytics do
 
         q = if game_id, do: from(e in q, where: e.game_id == ^game_id), else: q
         Repo.one(q) || 0
-    end
-  end
-
-  defp retention_for(game_id, cohort_day, offset_days) do
-    cohort_start = DateTime.new!(cohort_day, ~T[00:00:00], "Etc/UTC")
-    cohort_stop = DateTime.add(cohort_start, 1, :day)
-    retain_start = DateTime.add(cohort_start, offset_days, :day)
-    retain_stop = DateTime.add(retain_start, 1, :day)
-
-    cohort_query =
-      from p in Chronogame.Players.Player,
-        where: p.first_seen_at >= ^cohort_start and p.first_seen_at < ^cohort_stop,
-        select: p.id
-
-    cohort_query =
-      if game_id, do: from(p in cohort_query, where: p.game_id == ^game_id), else: cohort_query
-
-    cohort_ids = Repo.all(cohort_query)
-    cohort_size = length(cohort_ids)
-
-    if cohort_size == 0 do
-      %{cohort: 0, retained: 0, rate: 0.0}
-    else
-      retained_query =
-        from e in Event,
-          where: e.player_id in ^cohort_ids and e.time >= ^retain_start and e.time < ^retain_stop,
-          select: count(e.player_id, :distinct)
-
-      retained = Repo.one(retained_query) || 0
-
-      %{
-        cohort: cohort_size,
-        retained: retained,
-        rate: Float.round(retained / cohort_size * 100, 1)
-      }
     end
   end
 

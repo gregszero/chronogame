@@ -111,6 +111,7 @@ defmodule ChronogameWeb.Router do
       live "/dashboard/games/:game_slug", DashboardLive.Overview, :game
       live "/dashboard/games/:game_slug/events", DashboardLive.Events, :game
       live "/dashboard/games/:game_slug/explorer", DashboardLive.Explorer, :game
+      live "/dashboard/games/:game_slug/retention", DashboardLive.Retention, :game
       live "/dashboard/games/:game_slug/sessions", DashboardLive.Sessions, :index
       live "/dashboard/games/:game_slug/sessions/:id", DashboardLive.Session, :show
       live "/dashboard/games/:game_slug/players", DashboardLive.Players, :index

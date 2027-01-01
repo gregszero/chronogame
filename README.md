@@ -52,6 +52,13 @@ There is no public sign-up. Create another admin with:
 mix chronogame.create_admin ops@example.com 'a-long-password-here'
 ```
 
+To rebuild first-seen rows or load historical retention cohorts:
+
+```bash
+mix chronogame.backfill_first_seen
+mix chronogame.simulate_retention --game loupe --days 45
+```
+
 ## Self-hosting
 
 ### Plain Docker
@@ -216,6 +223,8 @@ flowchart LR
   MCP["/mcp read-only"] --> Timescale
   MCP --> Postgres
 ```
+
+Install / first-seen is stored per player per game. The install timestamp is the earliest `first_open` or `session_start` when either event exists; otherwise it is the first stored event. `player_daily_activity` keeps cohort retention queries off the raw hypertable. The Retention page shows a per-game cohort triangle, D1/D3/D7/D14/D30 rates, rolling retention, and a curve, with platform, app version, and country filters.
 
 ## API reference
 

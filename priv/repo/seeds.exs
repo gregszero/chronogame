@@ -4,6 +4,7 @@
 #     mix setup
 
 alias Chronogame.{Accounts, Analytics, Crashes, Feedback, Games, Repo}
+alias Chronogame.Analytics.{FirstSeen, RetentionSimulator}
 
 prod? = System.get_env("MIX_ENV") == "prod"
 
@@ -274,6 +275,22 @@ if event_count == 0 do
   IO.puts("Seeded demo events, crashes, and feedback")
 else
   IO.puts("Events already present; skipped demo ingest")
+end
+
+retention_seeded? =
+  case Repo.query("SELECT COUNT(*) FROM players WHERE install_id LIKE '%-cohort-%'") do
+    {:ok, %{rows: [[count]]}} -> count > 0
+    _ -> false
+  end
+
+if retention_seeded? do
+  IO.puts("Retention cohorts already present")
+else
+  RetentionSimulator.simulate(loupe, days: 45, as_of: Date.utc_today())
+  RetentionSimulator.simulate(supercreep, days: 45, as_of: Date.utc_today())
+  FirstSeen.backfill!()
+  Analytics.refresh_aggregates!()
+  IO.puts("Seeded retention cohorts for Loupe and supercreep")
 end
 
 IO.puts("""
