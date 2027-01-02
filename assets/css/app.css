@@ -104,6 +104,18 @@
 
 /* This file is for your main application CSS */
 
+#replay-player,
+#replay-player canvas,
+#replay-feed {
+  max-width: 100%;
+}
+
+@media (min-width: 1280px) {
+  #replay-canvas {
+    min-width: min(60vw, 100%);
+  }
+}
+
 #experiment-form input:not([type="checkbox"]):not([type="hidden"]),
 #experiment-form textarea,
 #experiment-form select,

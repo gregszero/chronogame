@@ -57,7 +57,7 @@ Each frame has `t` in milliseconds since `started_at` and `k` for kind:
 
 | `k` | Fields |
 | --- | --- |
-| `cam` | `x`, `y`, `zoom`, `yaw`, `fp` (4 ground corners, clockwise from top-left). Send on change, at most ~15 Hz. |
+| `cam` | `x`, `y`, `zoom`, `yaw`. Optional `fp` (4 ground corners, clockwise from top-left) on older chunks. Send only when the camera moves, at most ~10 Hz (5 Hz on low tier). |
 | `tap` | `x`, `y` ground point under the finger, or the hit object position when `r=found`. `sx`, `sy` viewport pixels. `r` is `found`, `wrong`, `ui`, or `none`. Optional `obj`. |
 | `drag_start` / `drag_end` | |
 | `pinch_start` / `pinch_end` | `zoom` |
@@ -133,4 +133,4 @@ On the issue event page, **Open replay** opens the session player a few seconds 
 
 ## Playback
 
-The dashboard session page draws the map image for the matching `map_version`, or a grid if none is uploaded. Camera frames with `fp` draw that ground polygon. Without `fp`, the player falls back to a rectangle from `x`, `y`, `zoom`, and `yaw`. Follow-camera mode fits and rotates to `fp` / `yaw`. Overview mode shows the whole map with the view polygon. `state` frames appear as scrubber segments.
+The dashboard session page draws the map image for the matching `map_version`, or a grid if none is uploaded. Player view is the default: the map is cropped and zoomed to the camera rectangle, north up (`image top = min_y`, `left = min_x`). Camera frames with `fp` use that ground polygon. Newer chunks omit `fp`; the player then builds the rectangle from `x`, `y`, `zoom`, `yaw`, and the chunk `viewport`, and holds the last camera sample between gaps. Overview mode shows the whole map with the camera rectangle drawn as a bright outlined quad. The event feed uses `m:ss` timestamps and plain English. Sentry events with level `error` or `warning` whose message starts with `Sentry:` are shown as muted SDK warnings, not crash markers. `state` frames appear as scrubber segments.

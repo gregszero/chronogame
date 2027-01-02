@@ -140,8 +140,9 @@ defmodule Chronogame.ReplaysTest do
     js = File.read!("assets/js/replay_player.js")
     docs = File.read!("docs/replays.md")
 
-    assert js =~ "this.ctx.translate(b.min_x, b.min_y)"
-    assert js =~ "this.ctx.scale(scale, scale)"
+    assert js =~ "(wy - view.min_y)"
+    assert js =~ "(wx - view.min_x)"
+    assert js =~ "image top = min_y"
     refute js =~ "scale(1, -1)"
     refute js =~ "scale(scale, -scale)"
     assert docs =~ "Image top = `min_y` (north), left = `min_x`"

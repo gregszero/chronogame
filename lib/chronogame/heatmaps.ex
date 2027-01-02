@@ -157,6 +157,16 @@ defmodule Chronogame.Heatmaps do
     :ok
   end
 
+  def list_object_positions(game_id, map) when is_binary(map) and map != "" do
+    Repo.all(
+      from o in "map_object_positions",
+        where: o.game_id == type(^game_id, Ecto.UUID) and o.map == ^map,
+        select: %{obj: o.obj, x: o.x, y: o.y}
+    )
+  end
+
+  def list_object_positions(_, _), do: []
+
   def list_map_ids(game_id) do
     uploaded = Enum.map(Maps.list_maps(game_id), & &1.map_id)
 
