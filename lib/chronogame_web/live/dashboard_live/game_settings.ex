@@ -52,6 +52,27 @@ defmodule ChronogameWeb.DashboardLive.GameSettings do
     end
   end
 
+  def handle_event("save_replays", %{"game" => params}, socket) do
+    game = socket.assigns.current_game
+
+    attrs = %{
+      "replays_enabled" => params["replays_enabled"] in ["true", "on", true],
+      "replays_sample_rate" => params["replays_sample_rate"]
+    }
+
+    case Games.update_game(game, attrs) do
+      {:ok, updated} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Replay recording settings saved.")
+         |> assign(:current_game, updated)
+         |> load()}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :replay_form, to_form(changeset, as: "game"))}
+    end
+  end
+
   def handle_event("save_schema", %{"schema" => params}, socket) do
     case Games.upsert_event_schema(socket.assigns.current_game, params) do
       {:ok, _} ->
@@ -118,6 +139,40 @@ defmodule ChronogameWeb.DashboardLive.GameSettings do
         <p class="mt-2 text-xs text-slate-500">
           Native clients that omit Origin keep working. List exact browser origins here; wildcards are not supported.
         </p>
+      </section>
+
+      <section class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+        <h2 class="text-sm font-semibold">Replay recording</h2>
+        <p class="mt-2 text-xs text-slate-400">
+          Clients read these flags from GET /api/v1/config. When recording is off, clients must stop capturing entirely. Sample rate is a per-session coin flip from 0 to 1.
+        </p>
+        <.form
+          for={@replay_form}
+          id="replay-settings-form"
+          phx-submit="save_replays"
+          class="mt-4 space-y-3"
+        >
+          <.input
+            field={@replay_form[:replays_enabled]}
+            type="checkbox"
+            label="Record session replays"
+            class="replay-checkbox"
+          />
+          <.input
+            field={@replay_form[:replays_sample_rate]}
+            type="number"
+            label="Sample rate (0–1)"
+            step="0.01"
+            min="0"
+            max="1"
+          />
+          <button
+            id="save-replay-settings"
+            class="rounded-xl bg-cyan-400 px-3 py-2 text-sm font-semibold text-slate-950"
+          >
+            Save replay settings
+          </button>
+        </.form>
       </section>
 
       <section class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -219,7 +274,19 @@ defmodule ChronogameWeb.DashboardLive.GameSettings do
           },
           as: "game"
         ),
+      replay_form:
+        to_form(
+          %{
+            "replays_enabled" => game.replays_enabled != false,
+            "replays_sample_rate" => sample_rate_value(game.replays_sample_rate)
+          },
+          as: "game"
+        ),
       schema_form: to_form(%{"name" => "", "required_props" => ""}, as: "schema")
     )
   end
+
+  defp sample_rate_value(rate) when is_float(rate), do: rate
+  defp sample_rate_value(rate) when is_integer(rate), do: rate / 1
+  defp sample_rate_value(_), do: 1.0
 end
