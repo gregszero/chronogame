@@ -87,7 +87,8 @@ defmodule ChronogameWeb.DashboardLive.Feedback do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title={if @live_action == :insights, do: "Feedback insights", else: "Feedback inbox"}
+      current_path={assigns[:current_path]}
+      page_title={if @live_action == :insights, do: "Insights", else: "Feedback"}
     >
       <div class="mb-5 flex flex-wrap items-center gap-2">
         <.tab

@@ -69,6 +69,7 @@ defmodule ChronogameWeb.DashboardLive.Experiments do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title="Experiments"
     >
       <div class="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">

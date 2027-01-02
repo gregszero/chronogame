@@ -83,7 +83,8 @@ defmodule ChronogameWeb.DashboardLive.GameSettings do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title={"#{@current_game.name} settings"}
+      current_path={assigns[:current_path]}
+      page_title="Game settings"
     >
       <section class="rounded-2xl border border-white/10 bg-white/5 p-4">
         <h2 class="text-sm font-semibold">Sentry DSN</h2>

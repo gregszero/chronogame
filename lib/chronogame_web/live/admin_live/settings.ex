@@ -8,7 +8,15 @@ defmodule ChronogameWeb.AdminLive.Settings do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      games={@games}
+      current_game={@current_game}
+      game_scope={@game_scope}
+      current_path={assigns[:current_path]}
+      page_title="Admin"
+    >
       <div class="text-center">
         <.header>
           Account Settings
