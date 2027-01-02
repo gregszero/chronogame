@@ -35,6 +35,7 @@ defmodule ChronogameWeb.DashboardLive.Issue do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={@issue.title}
     >
       <div class="flex flex-wrap gap-2">

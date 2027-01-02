@@ -6,7 +6,7 @@ defmodule ChronogameWeb.DashboardLive.Players do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :page_title, "Players")}
+    {:ok, assign(socket, :page_title, "Overview")}
   end
 
   @impl true
@@ -57,7 +57,8 @@ defmodule ChronogameWeb.DashboardLive.Players do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title="Players"
+      current_path={assigns[:current_path]}
+      page_title="Overview"
     >
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>

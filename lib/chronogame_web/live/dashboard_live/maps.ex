@@ -20,7 +20,7 @@ defmodule ChronogameWeb.DashboardLive.Maps do
        maps: maps,
        heatmap_only: heatmap_only,
        missing: Maps.missing_maps(game.id),
-       page_title: "Maps"
+       page_title: "Maps/Heatmaps"
      )}
   end
 
@@ -33,7 +33,8 @@ defmodule ChronogameWeb.DashboardLive.Maps do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title="Maps"
+      current_path={assigns[:current_path]}
+      page_title="Maps/Heatmaps"
     >
       <section class="rounded-2xl border border-white/10 bg-white/5 p-4">
         <h2 class="text-sm font-semibold">Uploaded maps</h2>

@@ -42,7 +42,8 @@ defmodule ChronogameWeb.DashboardLive.Explorer do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title="Event explorer"
+      current_path={assigns[:current_path]}
+      page_title="Explorer"
     >
       <form id="explorer-form" phx-change="query" class="mb-4 grid gap-3 md:grid-cols-4">
         <label class="text-xs text-slate-400">
@@ -142,7 +143,7 @@ defmodule ChronogameWeb.DashboardLive.Explorer do
       payload_keys: keys,
       property: property,
       rows: rows,
-      page_title: "Event explorer"
+      page_title: "Explorer"
     )
   end
 

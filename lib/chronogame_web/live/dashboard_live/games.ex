@@ -49,6 +49,7 @@ defmodule ChronogameWeb.DashboardLive.Games do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title="Games"
     >
       <div class="grid gap-6 lg:grid-cols-2">

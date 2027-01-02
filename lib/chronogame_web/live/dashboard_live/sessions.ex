@@ -35,6 +35,7 @@ defmodule ChronogameWeb.DashboardLive.Sessions do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title="Sessions"
     >
       <form id="sessions-filter" phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-4">

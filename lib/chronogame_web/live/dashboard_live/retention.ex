@@ -46,6 +46,7 @@ defmodule ChronogameWeb.DashboardLive.Retention do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title="Retention"
     >
       <div id="retention-page" class="space-y-6">

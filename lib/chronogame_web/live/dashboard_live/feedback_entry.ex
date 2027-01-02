@@ -89,6 +89,7 @@ defmodule ChronogameWeb.DashboardLive.FeedbackEntry do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={"#{kind_label(@entry.kind)} · #{@entry.status}"}
     >
       <div class="mb-4 flex flex-wrap items-center gap-2">

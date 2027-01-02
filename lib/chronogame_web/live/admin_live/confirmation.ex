@@ -6,7 +6,15 @@ defmodule ChronogameWeb.AdminLive.Confirmation do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      games={assigns[:games] || []}
+      current_game={assigns[:current_game]}
+      game_scope={assigns[:game_scope] || "all"}
+      current_path={assigns[:current_path]}
+      page_title="Confirm email"
+    >
       <div class="mx-auto max-w-sm">
         <div class="text-center">
           <.header>Welcome {@admin.email}</.header>

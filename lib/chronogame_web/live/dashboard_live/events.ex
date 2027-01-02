@@ -18,7 +18,7 @@ defmodule ChronogameWeb.DashboardLive.Events do
      |> assign(:filter_payload_key, "")
      |> assign(:filter_payload_value, "")
      |> assign(:expanded_id, nil)
-     |> assign(:page_title, "Live events")
+     |> assign(:page_title, "Events")
      |> load_events()}
   end
 
@@ -76,7 +76,8 @@ defmodule ChronogameWeb.DashboardLive.Events do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title="Live event stream"
+      current_path={assigns[:current_path]}
+      page_title="Events"
     >
       <form id="events-filter" phx-change="filter" class="mb-4 grid gap-3 md:grid-cols-4">
         <input

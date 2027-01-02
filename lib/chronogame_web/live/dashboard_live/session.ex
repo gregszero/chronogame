@@ -242,6 +242,7 @@ defmodule ChronogameWeb.DashboardLive.Session do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={"Session #{@detail.session.session_id}"}
     >
       <section

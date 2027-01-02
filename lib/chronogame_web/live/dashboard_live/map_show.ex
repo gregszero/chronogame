@@ -60,6 +60,7 @@ defmodule ChronogameWeb.DashboardLive.MapShow do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={@page_title}
     >
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">

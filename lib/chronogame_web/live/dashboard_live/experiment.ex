@@ -57,6 +57,7 @@ defmodule ChronogameWeb.DashboardLive.Experiment do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={@experiment.name}
     >
       <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">

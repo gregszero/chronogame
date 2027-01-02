@@ -23,7 +23,8 @@ defmodule ChronogameWeb.DashboardLive.PlayersDirectory do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
-      page_title="Player directory"
+      current_path={assigns[:current_path]}
+      page_title="Directory"
     >
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <.link

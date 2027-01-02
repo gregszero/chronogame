@@ -99,6 +99,16 @@ defmodule Chronogame.Crashes do
     end
   end
 
+  def open_count(nil), do: 0
+
+  def open_count(game_id) do
+    Repo.one(
+      from i in Issue,
+        where: i.game_id == ^game_id and i.status == "unresolved",
+        select: count(i.id)
+    ) || 0
+  end
+
   def list_issues(game_id, opts \\ []) do
     status = Keyword.get(opts, :status)
     limit = Keyword.get(opts, :limit, 50)

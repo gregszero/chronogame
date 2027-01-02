@@ -19,6 +19,7 @@ defmodule ChronogameWeb.DashboardLive.IssueEvent do
       games={@games}
       current_game={@current_game}
       game_scope={@game_scope}
+      current_path={assigns[:current_path]}
       page_title={"Crash #{@event.event_id}"}
     >
       <div class="flex flex-wrap items-center gap-2">
